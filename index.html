@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grievance dashboard</title>
+<meta name="claude:search" content="A bilingual English and Portuguese grievance management dashboard with a built-in admin panel. Visitors see key figures, the resolution-time trend, open cases, access points and awareness activity; admins and editors add, edit and delete every block through simple forms, or upload a long report and let Claude extract the figures for review before they go live. Clean white report layout with red accents, like a corporate accountability scorecard or KPI report.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm accountability report, numbers first, plain sentences.
+   IDEA: the printed quarterly grievance scorecard, made live and editable.
+   PICTURE: the resolution-time curve falling, large, with the compensation share beside it.
+   COLOUR and TYPE: white, ink, concrete planes, one red; Hanken Grotesk.
+   LAYOUT: finding as title, key figures, main chart, then blocks; admin is a tabbed form tool. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141414);--ink:light-dark(#151515,#f1f1ef);--mute:light-dark(#5b5b56,#a8a8a2);--plane:light-dark(#f0f0ed,#1e1e1d);--line:light-dark(#dcdcd6,#34342f);--red:light-dark(#d4211b,#ff5a4f);--red2:light-dark(#f8dcda,#4a1f1c);--ok:light-dark(#1d6b3a,#6fd39a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:600;line-height:1.1;margin:0;text-wrap:balance}h2{font-size:22px}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.scroll{overflow-x:auto}button,input,select{font:inherit;color:inherit}
+.btn{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:500}
+.btn:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.btn.pri{background:var(--red);border-color:var(--red);color:#fff}.btn.sm{min-height:36px;padding:0 12px;font-size:14px}
+.muted{color:var(--mute)}.small{font-size:13px}.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<style>
+.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px max(5vw,16px);border-bottom:1px solid var(--line)}
+.top b{font-weight:600}.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{min-height:40px;padding:0 14px;border:0;background:none;cursor:pointer}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.ctrls{display:flex;flex-wrap:wrap;gap:8px}#status{padding:8px max(5vw,16px);background:var(--red2);font-size:14px}
+</style>
+<header class="top">
+  <b id="brand" data-ed="s:title_en,title_pt">Grievance dashboard</b>
+  <div class="ctrls">
+    <div class="seg" role="group" aria-label="Export" id="expGrp"><button data-act="exp" data-v="pdf">↓ PDF</button><button data-act="exp" data-v="pptx">↓ PPTX</button></div>
+    <button class="btn edt" data-act="editMode" id="edBtn" aria-pressed="false">Edit</button>
+    <div class="seg" role="group" aria-label="View"><button data-act="view" data-v="dashboard" id="vDash">Dashboard</button><button data-act="view" data-v="admin" id="vAdm">Admin</button></div>
+    <div class="seg" role="group" aria-label="Language"><button data-act="lang" data-v="en">EN</button><button data-act="lang" data-v="pt">PT</button></div>
+  </div>
+</header>
+<div id="status">Connecting to saved data…</div>
+<style>
+.edt{min-height:40px}.edt[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+#edBar{display:none;padding:10px max(5vw,16px);background:var(--ink);color:var(--bg);font-size:15px}body.editing #edBar{display:block}
+.addb{display:none!important;margin-top:14px}body.editing .addb{display:inline-flex!important;align-items:center}
+body.editing [data-ed]:not(svg *){outline:2px dashed color-mix(in srgb,var(--red) 60%,transparent);outline-offset:3px;cursor:pointer;border-radius:4px}
+body.editing [data-ed]:not(svg *):hover{background:var(--red2)}
+.hit{fill:transparent;stroke:none}body.editing .hit{fill:var(--red2);fill-opacity:.6;stroke:var(--red);stroke-dasharray:4 3;cursor:pointer}
+#ed>div{max-width:520px;max-height:90vh;overflow:auto}#ed form.f{grid-template-columns:1fr;margin:12px 0 0}#ed h2{font-size:22px}
+</style>
+<div id="edBar">Edit mode: tap any number, chart point, bar or item to change it. Use “+ Add” to add new ones. Totals and charts update by themselves.</div>
+
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+.hero h1{font-size:clamp(28px,4.2vw,46px);line-height:1.05;margin:6px 0 10px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin-top:28px}
+.kpi{background:var(--bg);padding:16px 18px}.kpi .v{font-size:clamp(28px,3.4vw,40px);font-weight:600;line-height:1.1}.kpi .v small{font-size:16px;font-weight:500}
+.kpi .d{font-size:14px;color:var(--mute)}.kpi .d.good{color:var(--ok)}
+.donut{display:flex;gap:18px;align-items:center;background:var(--plane);padding:20px;border-radius:12px}
+.donut svg{width:132px;height:132px;flex:none}.donut .big{font-size:34px;font-weight:600}
+@media(max-width:860px){.hero{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<main id="dash">
+<section class="band"><div class="wrap">
+  <p class="muted small" id="sub" data-ed="s:year,title_en,title_pt"></p>
+  <div class="hero">
+    <div><h1 id="headline" data-ed="s:year,total,compensation"></h1><p id="lede" class="muted"></p></div>
+    <div class="donut" id="donut" data-ed="s:year,total,compensation"></div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+</div></section>
+
+<style>.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,4vw,48px)}@media(max-width:860px){.grid2{grid-template-columns:1fr}}
+.card h2{margin-bottom:6px}.card>p{margin:0 0 14px}
+svg text{font:13px "Hanken Grotesk",sans-serif;fill:var(--mute)}svg .lbl{fill:var(--ink);font-weight:600;font-size:14px}
+.bars{display:grid;gap:10px}.bar{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:14px;background:var(--mute);border-radius:3px}.bar.lead i{background:var(--red)}.bar .num{text-align:right;font-weight:600}
+.list{list-style:none;padding:0;margin:0;columns:2 14em;column-gap:24px}.list li{padding:8px 0;border-bottom:1px solid var(--line);break-inside:avoid}
+.meter{height:12px;background:var(--plane);border-radius:6px;overflow:hidden;margin:8px 0}.meter i{display:block;height:100%;background:var(--red)}
+.empty{padding:20px;border:1px dashed var(--line);border-radius:10px;color:var(--mute)}
+</style>
+<section class="band" style="background:var(--plane)"><div class="wrap grid2">
+  <div class="card"><h2 id="tRes"></h2><p class="muted" id="pRes"></p><div class="fig"><svg id="line" role="img" aria-label="Resolution time by year"></svg></div><button class="btn sm addb" data-ed="n:resolution">+ Add year</button></div>
+  <div class="card"><h2 id="tOpen"></h2><p class="muted" id="pOpen"></p><div class="bars" id="bars"></div><button class="btn sm addb" data-ed="n:open">+ Add open case type</button></div>
+</div></section>
+
+<section class="band"><div class="wrap grid2">
+  <div class="card"><h2 id="tCat"></h2><p class="muted" id="pCat"></p><ul class="list" id="cats"></ul><button class="btn sm addb" data-ed="n:categories">+ Add complaint type</button></div>
+  <div class="card"><h2 id="tAcc"></h2><p class="muted" id="pAcc"></p><ul class="list" id="acc"></ul><button class="btn sm addb" data-ed="n:access">+ Add access point</button>
+    <div data-ed="s:maturity,assessor" style="margin-top:24px"><h3 id="tMat"></h3><div class="meter"><i id="matBar"></i></div><p class="small muted" id="pMat"></p></div></div>
+</div></section>
+
+<style>.aw{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}.aw .v{font-size:clamp(30px,4vw,44px);font-weight:600}
+.split{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--line);margin-top:6px}.split i{background:var(--red)}
+.iec{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}.iec figure{flex:0 0 min(260px,78vw);margin:0;scroll-snap-align:start}
+.iec .ph{aspect-ratio:3/4;background:var(--plane);border-radius:10px;overflow:hidden;display:grid;place-items:center;color:var(--mute)}.iec img{width:100%;height:100%;object-fit:cover}
+.iec figcaption{padding-top:8px;font-weight:500}@media(max-width:600px){.aw{grid-template-columns:1fr}}</style>
+<section class="band" style="border-top:1px solid var(--line)"><div class="wrap">
+  <h2 id="tAw"></h2><div class="aw" id="aw" style="margin:16px 0 36px"></div>
+  <h2 id="tIec" style="margin-bottom:14px"></h2><div class="iec" id="iec"></div><button class="btn sm addb" data-ed="n:iec">+ Add material</button>
+  <p class="small muted" id="src" data-ed="s:source" style="margin-top:28px"></p>
+</div></section>
+</main>
+
+<style>
+#admin{display:none}.adm{display:grid;grid-template-columns:220px minmax(0,1fr);gap:28px}
+.tabs{display:flex;flex-direction:column;gap:4px}.tabs button{text-align:left;min-height:44px;padding:0 12px;border:0;border-radius:8px;background:none;cursor:pointer}
+.tabs button[aria-current=true]{background:var(--plane);font-weight:600;box-shadow:inset 3px 0 var(--red)}
+.who{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:20px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}th{font-size:13px;color:var(--mute);font-weight:500}
+td.acts{text-align:right;white-space:nowrap}td.acts .btn{margin-left:6px}
+form.f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;background:var(--plane);padding:18px;border-radius:12px;margin:16px 0}
+form.f label{display:grid;gap:4px;font-size:14px;font-weight:500}form.f input,form.f select{min-height:44px;font-size:16px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+form.f .row{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}form.f .hint{grid-column:1/-1;font-size:13px;color:var(--mute);margin:0}
+.thumb{width:44px;height:58px;object-fit:cover;border-radius:4px;background:var(--plane)}
+@media(max-width:760px){.adm{grid-template-columns:1fr}.tabs{flex-direction:row;overflow-x:auto}.tabs button{flex:none}form.f{grid-template-columns:1fr}}
+.ov{position:fixed;inset:0;background:#0007;display:grid;place-items:center;padding:16px;z-index:9}.ov[hidden]{display:none}
+.ov>div{background:var(--bg);padding:22px;border-radius:12px;max-width:380px;width:100%}.ov .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none}#toast.on{opacity:1}
+.drop{display:grid;place-items:center;gap:8px;min-height:150px;border:2px dashed var(--line);border-radius:12px;padding:20px;text-align:center;cursor:pointer;background:var(--plane)}
+.drop:focus-within{border-color:var(--red)}.drop input{max-width:100%}
+textarea{width:100%;min-height:160px;font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;margin:8px 0}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0 20px;padding:0;list-style:none;counter-reset:s}
+.steps li{counter-increment:s;font-size:14px;color:var(--mute)}.steps li::before{content:counter(s);display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--bg);margin-right:8px;font-weight:600}
+.prog{height:8px;background:var(--plane);border-radius:4px;overflow:hidden;margin:12px 0}.prog i{display:block;height:100%;background:var(--red);transition:width .3s}
+.rv td.ev{font-size:13px;color:var(--mute);max-width:22em}.rv tr.chg td:nth-child(3){font-weight:600;color:var(--red)}.rv input[type=checkbox]{width:22px;height:22px}
+.blk{border-top:1px solid var(--line);padding-top:16px;margin-top:20px}.blk select{min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px}
+.note{background:var(--red2);padding:12px 14px;border-radius:8px;font-size:14px;margin:12px 0}
+@media(max-width:600px){.steps{grid-template-columns:1fr}}
+</style>
+<main id="admin" class="band"><div class="wrap">
+  <div class="who"><h1 style="font-size:28px;margin-right:auto" id="tAdm">Admin</h1>
+    <span class="small muted" id="roleLbl"></span>
+    <div class="seg" role="group" aria-label="Role"><button data-act="role" data-v="admin">Admin</button><button data-act="role" data-v="editor">Editor</button></div></div>
+  <div class="adm"><nav class="tabs" id="tabs"></nav><section id="panel"></section></div>
+</div></main>
+<div class="ov" id="ed" hidden><div role="dialog" aria-modal="true" aria-labelledby="edTitle"><h2 id="edTitle"></h2><div id="edBody"></div></div></div>
+<div class="ov" id="dlg" hidden style="z-index:10"><div role="dialog" aria-modal="true"><p id="dlgTxt" style="margin:0"></p><div class="row"><button class="btn" data-act="dlgNo">Cancel</button><button class="btn pri" data-act="dlgYes">Delete</button></div></div></div>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const T={en:{dash:'Dashboard',admin:'Admin',res:'Average time to resolve complaints',resP:'Days from complaint to closure, by year.',open:'Outstanding grievances',openP:n=>`${n} open cases, by type.`,cat:'Recurring complaint types',catP:'Issues raised most often this year.',acc:'Ways to file a complaint',accP:'Access points open to the community.',mat:'Mechanism maturity',matP:(m,a)=>`${m}% against the UN Guiding Principles (internal assessment).${a?` External review: ${a}.`:''}`,aw:'Community awareness',iec:'Awareness materials',sess:'Awareness sessions',reach:'Stakeholders reached',women:'Women reached',ofTot:p=>`${p}% of people reached`,head:(p,y)=>`${p}% of ${y} grievances are compensation-related`,lede:(d,c)=>`Complaints now close in ${d} days on average${c?`, down ${c}% on last year`:''}. The share tied to compensation shows a systemic issue, not isolated cases.`,comp:'compensation-related',of:t=>`of ${t} cases`,kComp:'Compensation share',kDays:'Avg. days to resolve',kOpen:'Open cases',kReach:'People reached',vsLast:c=>`${c}% vs last year`,empty:'No data yet. Tap Edit to add it.',days:'days',edit:'Edit',done:'Done',expMaking:'Preparing your file…',expDone:'File ready',expWait:'Another download is open. Try again in a moment.',expNo:'Downloads aren’t available on this shared link. Ask the dashboard owner for the PDF or PowerPoint file.',editFig:'Edit figures',editPfx:'Edit',addPfx:'Add',autoHint:'Percentages, totals and charts update automatically.',src:(s,u)=>`Source: ${s||'—'}${u?` · Last updated ${u}`:''}`},
+pt:{dash:'Painel',admin:'Gestão',res:'Tempo médio de resolução',resP:'Dias desde a reclamação até ao encerramento, por ano.',open:'Reclamações pendentes',openP:n=>`${n} casos em aberto, por tipo.`,cat:'Tipos de reclamação recorrentes',catP:'Questões mais levantadas este ano.',acc:'Como apresentar uma reclamação',accP:'Pontos de acesso abertos à comunidade.',mat:'Maturidade do mecanismo',matP:(m,a)=>`${m}% face aos Princípios Orientadores da ONU (avaliação interna).${a?` Avaliação externa: ${a}.`:''}`,aw:'Sensibilização comunitária',iec:'Materiais de sensibilização',sess:'Sessões de sensibilização',reach:'Partes interessadas alcançadas',women:'Mulheres alcançadas',ofTot:p=>`${p}% das pessoas alcançadas`,head:(p,y)=>`${p}% das reclamações de ${y} estão ligadas a compensação`,lede:(d,c)=>`As reclamações encerram agora em ${d} dias em média${c?`, menos ${c}% que no ano anterior`:''}. A parte ligada à compensação indica um problema sistémico, não casos isolados.`,comp:'ligadas a compensação',of:t=>`de ${t} casos`,kComp:'Parte de compensação',kDays:'Dias médios de resolução',kOpen:'Casos em aberto',kReach:'Pessoas alcançadas',vsLast:c=>`${c}% face ao ano anterior`,empty:'Ainda sem dados. Toque em Editar para adicionar.',days:'dias',edit:'Editar',done:'Concluir',expMaking:'A preparar o ficheiro…',expDone:'Ficheiro pronto',expWait:'Já há uma transferência aberta. Tente de novo.',expNo:'As transferências não estão disponíveis neste link partilhado. Peça o ficheiro PDF ou PowerPoint ao responsável do painel.',editFig:'Editar números',editPfx:'Editar',addPfx:'Adicionar',autoHint:'Percentagens, totais e gráficos atualizam automaticamente.',src:(s,u)=>`Fonte: ${s||'—'}${u?` · Atualizado em ${u}`:''}`}};
+// Admin schema: every block of the dashboard is one collection with simple fields
+const S={
+ import:{en:'Import report',pt:'Importar relatório',special:true},
+ settings:{en:'Key figures',pt:'Números-chave',single:true,f:[['title_en','Dashboard title (EN)'],['title_pt','Título do painel (PT)'],['year','Reporting year','number'],['total','Total grievances','number'],['compensation','Compensation-related grievances','number'],['sessions','Awareness sessions','number'],['stakeholders','Stakeholders reached','number'],['women','Women reached','number'],['maturity','Maturity level (%)','number'],['assessor','External assessment (status / firm)'],['source','Data source']]},
+ categories:{en:'Complaint types',pt:'Tipos de reclamação',f:[['en','Name (EN)'],['pt','Nome (PT)'],['order','Display order','number']],sort:(a,b)=>(a.order||0)-(b.order||0),show:['en','pt']},
+ resolution:{en:'Resolution time',pt:'Tempo de resolução',f:[['year','Year','number'],['days','Average days','number']],sort:(a,b)=>a.year-b.year,show:['year','days']},
+ open:{en:'Open cases',pt:'Casos em aberto',f:[['code','Level (e.g. G1)'],['en','Type (EN)'],['pt','Tipo (PT)'],['count','Number of cases','number']],sort:(a,b)=>(b.count||0)-(a.count||0),show:['code','en','count']},
+ access:{en:'Access points',pt:'Pontos de acesso',f:[['en','Name (EN)'],['pt','Nome (PT)'],['order','Display order','number']],sort:(a,b)=>(a.order||0)-(b.order||0),show:['en','pt']},
+ iec:{en:'Awareness materials',pt:'Materiais',f:[['en','Title (EN)'],['pt','Título (PT)'],['img','Image','image'],['order','Display order','number']],sort:(a,b)=>(a.order||0)-(b.order||0),show:['img','en','pt']},
+ users:{en:'Users',pt:'Utilizadores',adminOnly:true,f:[['name','Name'],['email','Email'],['role','Role','select',['editor','admin']]],sort:(a,b)=>String(a.name).localeCompare(b.name),show:['name','email','role']}};
+const cols=Object.keys(S).filter(k=>!S[k].single&&!S[k].special);
+const data=Object.fromEntries(cols.map(c=>[c,[]]));let settings={};
+let editMode=false;
+// Demo copy of the approved figures, used only when saved data can't be reached (e.g. a viewer not signed in)
+const DEF={"settings":{"title_en":"Grievance Management & Accountability","title_pt":"Gestão de Reclamações e Responsabilização","year":2026,"total":791,"compensation":593,"sessions":931,"stakeholders":3135,"women":952,"maturity":75,"assessor":"upcoming, S&T Social Consultancy","source":"Internal project data (Nov 2026)"},
+"resolution":[{"id":"r2023","year":2023,"days":206},{"id":"r2024","year":2024,"days":123},{"id":"r2025","year":2025,"days":56},{"id":"r2026","year":2026,"days":34}],
+"open":[{"id":"o1","code":"G1","en":"Compensation delay","pt":"Atraso na compensação","count":31},{"id":"o2","code":"G1","en":"Delay in signing HHA","pt":"Atraso na assinatura do HHA","count":3},{"id":"o3","code":"G1","en":"Mistaken payment","pt":"Pagamento errado","count":2},{"id":"o4","code":"G1","en":"Asset damage","pt":"Danos a bens","count":2},{"id":"o5","code":"G2","en":"Damage to livestock","pt":"Danos ao gado","count":1},{"id":"o6","code":"G1","en":"Dust, smoke or smell","pt":"Poeira, fumo ou cheiro","count":1}],
+"categories":[{"id":"c1","en":"Compensation delays","pt":"Atrasos na compensação","order":1},{"id":"c2","en":"HHA signing delays","pt":"Atrasos na assinatura do HHA","order":2},{"id":"c3","en":"Asset damage claims","pt":"Reclamações por danos a bens","order":3},{"id":"c4","en":"Asset surveys","pt":"Levantamento de bens","order":4},{"id":"c5","en":"Entitlement disputes","pt":"Disputas sobre direitos","order":5}],
+"access":[{"id":"a1","en":"Toll-free greenline (8002000)","pt":"Linha Verde gratuita (8002000)","order":1},{"id":"a2","en":"Community liaison officers","pt":"Oficiais de ligação comunitária","order":2},{"id":"a3","en":"Community facilitators","pt":"Facilitadores comunitários","order":3},{"id":"a4","en":"Complaint boxes","pt":"Caixas de reclamações","order":4},{"id":"a5","en":"Project staff","pt":"Pessoal do projecto","order":5},{"id":"a6","en":"Project offices (Palma, Pemba, Maputo)","pt":"Escritórios do projecto (Palma, Pemba, Maputo)","order":6},{"id":"a7","en":"Resettlement committees","pt":"Comités de reassentamento","order":7},{"id":"a8","en":"E-mail","pt":"E-mail","order":8}],
+"iec":[{"id":"m1","en":"“Fale Connosco” poster","pt":"Cartaz “Fale Connosco”","order":1},{"id":"m2","en":"Greenline poster","pt":"Cartaz da Linha Verde","order":2}],"users":[]};
+const loadLocal=()=>{let d=null;try{d=JSON.parse(localStorage.getItem('gd-data'))}catch(e){}d=d&&d.settings?d:DEF;settings={...d.settings};for(const c of cols)data[c]=(d[c]||[]).map(x=>({...x}))};
+const persistLocal=()=>{try{localStorage.setItem('gd-data',JSON.stringify({settings,...data}))}catch(e){}};
+let db=null,assets=null,mode='loading',lang='en',view='dashboard',role='admin',tab='import',editing=null,pendingDel=null;
+try{lang=localStorage.getItem('gd-lang')||'en';role=localStorage.getItem('gd-role')||'admin'}catch(e){}
+const pick=o=>o?.[lang]||o?.en||o?.pt||'';const n=v=>+v||0;
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),1800)};
+const imgUrl=id=>id?'/_blob/'+encodeURIComponent(id):'';
+
+function status(){const s=$('#status');if(mode==='live'){s.hidden=true;return}s.hidden=false;
+ s.textContent=mode==='loading'?'Connecting to saved data…':(standalone?'Edits are saved in this browser. Use ↓ PDF or ↓ PPTX to export.':'Demo mode: shared saving isn’t available on this view, so your edits are kept only in this browser.')}
+
+function renderDash(){const L=T[lang],s=settings;
+ $('#brand').textContent=s['title_'+lang]||s.title_en||'Grievance dashboard';
+ const comp=s.total?Math.round(n(s.compensation)/n(s.total)*100):0;
+ const res=[...data.resolution].sort(S.resolution.sort),last=res.at(-1),prev=res.at(-2);
+ const chg=last&&prev&&prev.days?Math.round((1-last.days/prev.days)*100):0;
+ const open=[...data.open].sort(S.open.sort),openTot=open.reduce((a,b)=>a+n(b.count),0);
+ $('#sub').textContent=[s.year,s['title_'+lang]||s.title_en].filter(Boolean).join(' · ');
+ $('#headline').textContent=s.total?L.head(comp,s.year||''):L.empty;
+ $('#lede').textContent=last?L.lede(last.days,chg>0?chg:0):'';
+ const C=2*Math.PI*42;
+ $('#donut').innerHTML=s.total?`<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42" fill="none" stroke="var(--line)" stroke-width="14"/><circle cx="50" cy="50" r="42" fill="none" stroke="var(--red)" stroke-width="14" stroke-dasharray="${C*comp/100} ${C}" transform="rotate(-90 50 50)"/></svg><div><div class="big num">${comp}%</div><div>${esc(L.comp)}</div><div class="muted small num">${esc(n(s.compensation))} ${esc(L.of(n(s.total)))}</div></div>`:`<div class="empty">${esc(L.empty)}</div>`;
+ const k=(l,v,d,good,ed)=>`<div class="kpi"${ed?` data-ed="${ed}"`:''}><div class="muted small">${esc(l)}</div><div class="v num">${v}</div><div class="d${good?' good':''}">${d}</div></div>`;
+ $('#kpis').innerHTML=k(L.kComp,s.total?comp+'%':'—',esc(L.of(n(s.total))),0,'s:year,total,compensation')+k(L.kDays,last?esc(last.days)+` <small>${esc(L.days)}</small>`:'—',chg?esc(L.vsLast('−'+chg)):'',chg>0,last?'c:resolution:'+esc(last.id):'n:resolution')+k(L.kOpen,esc(openTot),'')+k(L.kReach,esc(n(s.stakeholders).toLocaleString()),s.women?esc(`${n(s.women).toLocaleString()} ${L.women.toLowerCase()}`):'',0,'s:stakeholders,women');
+ $('#tRes').textContent=L.res;$('#pRes').textContent=L.resP;drawLine();
+ $('#tOpen').textContent=L.open;$('#pOpen').textContent=L.openP(openTot);
+ const mx=Math.max(1,...open.map(o=>n(o.count)));
+ $('#bars').innerHTML=open.length?open.map((o,i)=>`<div class="bar${i===0?' lead':''}" data-ed="c:open:${esc(o.id)}"><span>${esc(o.code?o.code+' · ':'')}${esc(pick(o))}</span><i style="width:${Math.max(2,n(o.count)/mx*100)}%"></i><span class="num">${esc(n(o.count))}</span></div>`).join(''):`<div class="empty">${esc(L.empty)}</div>`;
+ $('#tCat').textContent=L.cat;$('#pCat').textContent=L.catP;
+ const li=(arr,c)=>arr.length?arr.map(x=>`<li data-ed="c:${c}:${esc(x.id)}">${esc(pick(x))}</li>`).join(''):`<li class="muted">${esc(L.empty)}</li>`;
+ $('#cats').innerHTML=li([...data.categories].sort(S.categories.sort),'categories');
+ $('#tAcc').textContent=L.acc;$('#pAcc').textContent=L.accP;$('#acc').innerHTML=li([...data.access].sort(S.access.sort),'access');
+ $('#tMat').textContent=L.mat;$('#matBar').style.width=Math.min(100,n(s.maturity))+'%';$('#pMat').textContent=L.matP(n(s.maturity),s.assessor);
+ $('#tAw').textContent=L.aw;const wp=s.stakeholders?Math.round(n(s.women)/n(s.stakeholders)*100):0;
+ $('#aw').innerHTML=`<div data-ed="s:sessions"><div class="v num">${esc(n(s.sessions).toLocaleString())}</div><div class="muted">${esc(L.sess)}</div></div><div data-ed="s:stakeholders"><div class="v num">${esc(n(s.stakeholders).toLocaleString())}</div><div class="muted">${esc(L.reach)}</div></div><div data-ed="s:women,stakeholders"><div class="v num">${esc(n(s.women).toLocaleString())}</div><div class="muted">${esc(L.women)} · ${esc(L.ofTot(wp))}</div><div class="split"><i style="width:${wp}%"></i></div></div>`;
+ $('#tIec').textContent=L.iec;const iec=[...data.iec].sort(S.iec.sort);
+ $('#iec').innerHTML=iec.length?iec.map(x=>`<figure data-ed="c:iec:${esc(x.id)}"><div class="ph">${x.img?`<img src="${esc(imgUrl(x.img))}" alt="${esc(pick(x))}">`:'—'}</div><figcaption>${esc(pick(x))}</figcaption></figure>`).join(''):`<div class="empty">${esc(L.empty)}</div>`;
+ $('#src').textContent=L.src(s.source,s.updated);}
+
+function drawLine(){const sv=$('#line');const W=sv.clientWidth,H=sv.clientHeight;if(!W)return;
+ const res=[...data.resolution].sort(S.resolution.sort);if(!res.length){sv.innerHTML=`<text x="0" y="24">${esc(T[lang].empty)}</text>`;return}
+ const pl=44,pr=52,pt=34,pb=34,mx=Math.max(...res.map(r=>n(r.days)))*1.1||1,N=res.length;
+ const x=i=>N===1?W/2:pl+i*(W-pl-pr)/(N-1),y=v=>pt+(H-pt-pb)*(1-n(v)/mx);
+ const pts=res.map((r,i)=>`${x(i)},${y(r.days)}`).join(' ');const narrow=W<520;
+ sv.innerHTML=`<line x1="${pl}" x2="${W-pr+20}" y1="${H-pb}" y2="${H-pb}" stroke="var(--line)"/><polyline points="${pts}" fill="none" stroke="var(--red)" stroke-width="3" stroke-linejoin="round"/>`+
+ res.map((r,i)=>`<circle cx="${x(i)}" cy="${y(r.days)}" r="5" fill="var(--bg)" stroke="var(--red)" stroke-width="3"/><text class="lbl" x="${x(i)}" y="${y(r.days)-26}" text-anchor="middle">${esc(n(r.days))}${narrow?'':' '+esc(T[lang].days)}</text><text x="${x(i)}" y="${H-10}" text-anchor="middle">${esc(r.year)}</text><circle class="hit" data-ed="c:resolution:${esc(r.id)}" cx="${x(i)}" cy="${y(r.days)}" r="20"><title>${esc(r.year)}: ${esc(n(r.days))}</title></circle>`).join('');}
+const ro=new ResizeObserver(drawLine);ro.observe($('#line'));
+
+function field([k,l,t,opts],val){
+ if(t==='select')return `<label>${esc(l)}<select name="${k}">${opts.map(o=>`<option${o===val?' selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
+ if(t==='image')return `<label>${esc(l)}${assets||mode!=='live'?`<input type="file" name="${k}" accept="image/*">`:'<span class="small muted">Only editors of this page can upload images.</span>'}${val?`<img class="thumb" src="${esc(imgUrl(val))}" alt="">`:''}</label>`;
+ return `<label>${esc(l)}<input name="${k}" ${t==='number'?'type="number" inputmode="decimal" step="any"':''} value="${esc(val??'')}"></label>`;}
+
+function renderAdmin(){
+ $('#roleLbl').textContent='Signed in as (demo):';
+ document.querySelectorAll('[data-act=role]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===role));
+ const keys=Object.keys(S).filter(k=>(!S[k].adminOnly||role==='admin')&&!(S[k].special&&standalone));if(!keys.includes(tab))tab='settings';
+ $('#tabs').innerHTML=keys.map(k=>`<button data-act="tab" data-v="${k}" aria-current="${k===tab}">${esc(S[k][lang])}</button>`).join('');
+ const sc=S[tab];if(sc.special){$('#panel').innerHTML=renderImport();return}let h=`<h2 style="margin-bottom:6px">${esc(sc[lang])}</h2>`;
+ if(sc.single){h+=`<form class="f" data-col="settings">${sc.f.map(f=>field(f,settings[f[0]])).join('')}<p class="hint">Percentages, totals and charts are calculated from these numbers automatically.</p><div class="row"><button class="btn pri">Save key figures</button></div></form>`+(settings.updated?`<p class="small muted">Last saved ${esc(settings.updated)} by ${esc(settings.updatedBy||'—')}</p>`:'');}
+ else{const rows=[...data[tab]].sort(sc.sort),lab=Object.fromEntries(sc.f.map(f=>[f[0],f[1]]));
+  h+=`<p class="muted" style="margin:0 0 12px">${rows.length} ${rows.length===1?'item':'items'}</p><button class="btn pri" data-act="new">+ Add new</button>`;
+  if(editing==='new')h+=form(tab,{});
+  h+=rows.length?`<div class="scroll"><table class="stack"><thead><tr>${sc.show.map(k=>`<th>${esc(lab[k])}</th>`).join('')}<th></th></tr></thead><tbody>${rows.map(r=>editing===r.id?`<tr><td colspan="${sc.show.length+1}">${form(tab,r)}</td></tr>`:`<tr>${sc.show.map(k=>`<td>${k==='img'?(r.img?`<img class="thumb" src="${esc(imgUrl(r.img))}" alt="">`:'—'):esc(r[k])}</td>`).join('')}<td class="acts"><button class="btn sm" data-act="edit" data-id="${esc(r.id)}">Edit</button><button class="btn sm" data-act="del" data-id="${esc(r.id)}">Delete</button></td></tr>`).join('')}</tbody></table></div>`:`<div class="empty" style="margin-top:14px">Nothing here yet. Use “Add new”.</div>`;}
+ $('#panel').innerHTML=h;}
+const form=(col,r)=>`<form class="f" data-col="${col}" data-id="${esc(r.id||'')}">${S[col].f.map(f=>field(f,r[f[0]])).join('')}<div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="cancel">Cancel</button></div></form>`;
+
+function render(){status();document.documentElement.lang=lang;
+ document.querySelectorAll('[data-act=lang]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===lang));
+ $('#vDash').textContent=T[lang].dash;if(view!=='dashboard')editMode=false;document.body.classList.toggle('editing',editMode);const eb=$('#edBtn');eb.textContent=editMode?T[lang].done:T[lang].edit;eb.setAttribute('aria-pressed',editMode);eb.style.display=view==='dashboard'?'':'none';$('#expGrp').style.display=view==='dashboard'?'':'none';$('#vAdm').textContent=T[lang].admin;
+ $('#vDash').setAttribute('aria-pressed',view==='dashboard');$('#vAdm').setAttribute('aria-pressed',view==='admin');
+ $('#dash').style.display=view==='dashboard'?'':'none';$('#admin').style.display=view==='admin'?'block':'none';
+ if(view==='dashboard')renderDash();else renderAdmin();}
+
+// ---- Report import: read file -> Claude extracts figures -> human review -> apply ----
+let sample=null,abort=null;
+const imp={stage:'idle',msg:'',pct:0,name:'',res:null,sel:{},mode:{}};
+const LIB={pdf:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',pdfw:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js',docx:'https://cdn.jsdelivr.net/npm/mammoth@1.12.3/mammoth.browser.min.js'};
+const loaded={};const loadScript=src=>loaded[src]||(loaded[src]=new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>{delete loaded[src];no(new Error('Could not load the file reader'))};document.head.appendChild(s)}));
+const LISTS={resolution:{key:r=>String(r.year),def:'merge'},open:{key:r=>(r.code+'|'+r.en).toLowerCase(),def:'replace'},categories:{key:r=>String(r.en).toLowerCase(),def:'replace'},access:{key:r=>String(r.en).toLowerCase(),def:'replace'}};
+const setStage=(stage,msg,pct)=>{imp.stage=stage;imp.msg=msg||'';if(pct!=null)imp.pct=pct;if(view==='admin'&&tab==='import')render()};
+
+async function readFile(file){const ext=file.name.split('.').pop().toLowerCase();
+ if(ext==='pdf'){await loadScript(LIB.pdfw);await loadScript(LIB.pdf);const P=window.pdfjsLib;P.GlobalWorkerOptions.workerSrc=LIB.pdfw;
+  const doc=await P.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;let t='';
+  for(let i=1;i<=doc.numPages;i++){const c=await doc.getPage(i).then(p=>p.getTextContent());t+=`\n[Page ${i}]\n`+c.items.map(x=>x.str).join(' ');setStage('reading',`Reading page ${i} of ${doc.numPages}…`,Math.round(i/doc.numPages*30))}
+  return t}
+ if(ext==='docx'){await loadScript(LIB.docx);return (await window.mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()})).value}
+ if(['txt','md','csv'].includes(ext))return file.text();
+ throw new Error('Use a PDF, Word (.docx) or text file')}
+
+const PROMPT=`You extract figures for a grievance-management dashboard from part of a project report.
+Return ONLY a JSON object of this shape:
+{"settings":{"year":number|null,"total":number|null,"compensation":number|null,"sessions":number|null,"stakeholders":number|null,"women":number|null,"maturity":number|null,"assessor":string|null,"source":string|null},
+"evidence":{"<settings field>":"exact short excerpt, under 20 words, with its [Page n] if shown"},
+"resolution":[{"year":number,"days":number}],
+"open":[{"code":string,"en":string,"pt":string,"count":number}],
+"categories":[{"en":string,"pt":string}],
+"access":[{"en":string,"pt":string}],
+"notes":[string]}
+Meaning: year = reporting year; total = grievances received that year; compensation = grievances related to compensation; sessions = awareness sessions held; stakeholders = people reached by awareness activities; women = women reached; maturity = grievance mechanism maturity or effectiveness score in %; assessor = status and firm of any external assessment; source = report title and date.
+resolution = average days to resolve grievances, per year. open = grievances still open/outstanding, by type (code = severity level such as G1 if given, else ""). categories = recurring complaint types. access = channels people use to submit grievances.
+Rules: use only figures the text states; never estimate or calculate. Use null or [] when not found. If figures conflict, use the latest or final one and explain in notes (max 5 short notes). Write every label in English (en) and Portuguese as used in Mozambique (pt). Never include names or personal details of complainants.`;
+
+function mergeRes(a,b){if(!a)return b;const s=a.settings||{},bs=b.settings||{};a.evidence=a.evidence||{};
+ for(const k in bs)if(s[k]==null&&bs[k]!=null){s[k]=bs[k];if(b.evidence?.[k])a.evidence[k]=b.evidence[k]}a.settings=s;
+ for(const c in LISTS){const seen=new Set((a[c]||[]).map(LISTS[c].key));a[c]=[...(a[c]||[]),...(b[c]||[]).filter(x=>!seen.has(LISTS[c].key(x)))]}
+ a.notes=[...(a.notes||[]),...(b.notes||[])].slice(0,8);return a}
+
+async function ask(prompt,signal){try{return await sample.json(prompt,{modelTier:'default',signal})}
+ catch(e){if(e?.code)throw e;const r=await sample(prompt,{modelTier:'default',signal});const m=r.text.match(/\{[\s\S]*\}/);if(!m)throw new Error('Claude did not return figures');return JSON.parse(m[0])}}
+
+async function runImport(text,name){
+ if(!sample){setStage('idle');toast('Reading reports needs Claude access, which is not available on this view');return}
+ const clean=text.replace(/\[Page \d+\]/g,'').trim();
+ if(clean.length<200){setStage('error','Almost no text was found. The file may be a scanned image: export it with text (OCR) or paste the text instead.');return}
+ abort=new AbortController();const size=60000,chunks=[];let i=0;
+ while(i<text.length){let j=Math.min(text.length,i+size);if(j<text.length){const k=text.lastIndexOf('\n',j);if(k>i+size/2)j=k}chunks.push(text.slice(i,j));i=j}
+ if(chunks.length>15){setStage('error',`This report is very long (${chunks.length} parts). Upload the grievance chapter or annex only.`);return}
+ let res=null;
+ try{for(let c=0;c<chunks.length;c++){setStage('reading',`Claude is reading part ${c+1} of ${chunks.length}…`,30+Math.round(c/chunks.length*65));
+   const r=await ask(`${PROMPT}\n\nReport "${name}", part ${c+1} of ${chunks.length}:\n"""\n${chunks[c]}\n"""`,abort.signal);res=mergeRes(res,r||{})}}
+ catch(e){if(e?.name==='AbortError'||abort.signal.aborted){setStage('idle');return}
+  setStage('error',e?.code==='not_granted'?'Claude access was declined for this page.':e?.code==='rate_limited'?'Too many requests right now. Wait a minute and try again.':'Could not read the report: '+(e?.message||'error'));return}
+ res.settings=res.settings||{};if(!res.settings.source)res.settings.source=name;
+ imp.res=res;imp.name=name;imp.sel={};imp.mode={};
+ for(const [k] of S.settings.f){const v=res.settings[k];if(v!=null&&v!==''&&String(v)!==String(settings[k]??''))imp.sel[k]=true}
+ for(const c in LISTS)imp.mode[c]=(res[c]||[]).length?LISTS[c].def:'skip';
+ setStage('review','',100)}
+
+function renderImport(){let h=`<h2 style="margin-bottom:6px">${esc(S.import[lang])}</h2>`;
+ if(imp.stage==='idle'||imp.stage==='error'){
+  h+=`<ol class="steps"><li>Upload the full report</li><li>Claude pulls out the figures</li><li>You check them, then apply</li></ol>`;
+  if(imp.stage==='error')h+=`<div class="note">${esc(imp.msg)}</div>`;
+  if(!sample&&mode==='live')h+=`<div class="note">Claude access isn’t available on this view, so report reading is switched off.</div>`;
+  h+=`<label class="drop"><b>Choose a report</b><span class="small muted">PDF, Word (.docx) or text · long reports are read in parts</span><input type="file" id="impFile" accept=".pdf,.docx,.txt,.md"></label>
+  <details style="margin-top:14px"><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center">Or paste the report text</summary><textarea id="impText" placeholder="Paste the grievance section of the report here"></textarea><button class="btn" data-act="impPaste">Read pasted text</button></details>
+  <p class="small muted">Nothing changes on the dashboard until you approve it. Complainant names are never extracted.</p>`}
+ else if(imp.stage==='reading')h+=`<p>${esc(imp.msg)}</p><div class="prog"><i style="width:${imp.pct}%"></i></div><button class="btn" data-act="impCancel">Cancel</button>`;
+ else if(imp.stage==='review'){const r=imp.res,ev=r.evidence||{};
+  h+=`<p class="muted" style="margin:0 0 8px">From <b>${esc(imp.name)}</b>. Check each figure against its excerpt. Changed values are ticked.</p>`;
+  if(r.notes?.length)h+=`<div class="note"><b>Claude flagged:</b><ul style="margin:6px 0 0;padding-left:18px">${r.notes.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
+  const rows=S.settings.f.filter(([k])=>r.settings[k]!=null&&r.settings[k]!=='');
+  h+=`<h3 style="margin:16px 0 4px">${esc(S.settings[lang])}</h3>`+(rows.length?`<div class="scroll"><table class="stack rv"><thead><tr><th>Field</th><th>Now</th><th>From report</th><th>Excerpt</th><th>Use</th></tr></thead><tbody>${rows.map(([k,l])=>{const chg=String(r.settings[k])!==String(settings[k]??'');return `<tr class="${chg?'chg':''}"><td>${esc(l)}</td><td class="num">${esc(settings[k]??'—')}</td><td class="num">${esc(r.settings[k])}</td><td class="ev">${esc(ev[k]||'')}</td><td><input type="checkbox" data-sel="${k}" ${imp.sel[k]?'checked':''} aria-label="Use ${esc(l)}"></td></tr>`}).join('')}</tbody></table></div>`:`<p class="muted">No key figures found.</p>`);
+  for(const c in LISTS){const items=r[c]||[];if(!items.length)continue;const sc=S[c];
+   h+=`<div class="blk"><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between"><h3>${esc(sc[lang])} <span class="muted small">${items.length} found, ${data[c].length} now</span></h3>
+   <select data-mode="${c}" aria-label="How to apply ${esc(sc.en)}">${[['replace','Replace current list'],['merge',c==='resolution'?'Update matching years, add new':'Add new, keep current'],['skip','Don’t change']].map(([v,l])=>`<option value="${v}"${imp.mode[c]===v?' selected':''}>${l}</option>`).join('')}</select></div>
+   <div class="scroll"><table class="stack"><thead><tr>${sc.show.filter(k=>k!=='img').map(k=>`<th>${esc(sc.f.find(f=>f[0]===k)[1])}</th>`).join('')}</tr></thead><tbody>${items.map(x=>`<tr>${sc.show.filter(k=>k!=='img').map(k=>`<td>${esc(x[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`}
+  h+=`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:24px"><button class="btn pri" data-act="impApply">Apply to dashboard</button><button class="btn" data-act="impDiscard">Discard</button></div>`}
+ return h}
+
+async function applyImport(){const r=imp.res;const obj={};for(const k in imp.sel)if(imp.sel[k])obj[k]=r.settings[k];
+ setStage('reading','Updating the dashboard…',100);
+ try{if(Object.keys(obj).length)await save('settings',null,obj);
+  for(const c in LISTS){const m=imp.mode[c],items=(r[c]||[]).map(x=>{const o={};for(const [k,,t] of S[c].f)if(x[k]!=null)o[k]=t==='number'?+x[k]:String(x[k]);return o});if(m==='skip'||!items.length)continue;
+   if(m==='replace'){for(const old of [...data[c]])await remove(c,old.id);for(const [i,o] of items.entries())await save(c,null,'order' in Object.fromEntries(S[c].f)?{...o,order:i+1}:o)}
+   else for(const o of items){const ex=data[c].find(d=>LISTS[c].key(d)===LISTS[c].key(o));if(ex){if(c==='resolution'){const {id,...rest}=ex;await save(c,id,{...rest,...o})}}else await save(c,null,o)}}
+  imp.res=null;setStage('idle');toast('Dashboard updated from report');location.hash='dashboard'}
+ catch(e){setStage('review');toast('Could not apply: '+(e?.message||'error'))}}
+
+document.addEventListener('change',async e=>{const t=e.target;
+ if(t.id==='impFile'&&t.files[0]){const f=t.files[0];setStage('reading','Opening '+f.name+'…',2);try{const txt=await readFile(f);await runImport(txt,f.name)}catch(err){setStage('error',err?.message||'Could not open the file')}}
+ if(t.dataset.sel)imp.sel[t.dataset.sel]=t.checked;if(t.dataset.mode)imp.mode[t.dataset.mode]=t.value});
+
+// ---- Export: builds PDF and PowerPoint from the current (edited) figures ----
+LIB.jspdf='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+LIB.pptx='https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js';
+function calc(){const s=settings,L=T[lang];const comp=s.total?Math.round(n(s.compensation)/n(s.total)*100):0;
+ const res=[...data.resolution].sort(S.resolution.sort),last=res.at(-1),prev=res.at(-2);const chg=last&&prev&&prev.days?Math.round((1-last.days/prev.days)*100):0;
+ const open=[...data.open].sort(S.open.sort),openTot=open.reduce((a,b)=>a+n(b.count),0);const wp=s.stakeholders?Math.round(n(s.women)/n(s.stakeholders)*100):0;
+ return {s,L,comp,res,last,chg,open,openTot,wp,title:s['title_'+lang]||s.title_en||'Grievance dashboard',head:s.total?L.head(comp,s.year||''):'',lede:last?L.lede(last.days,chg>0?chg:0):'',
+  cats:[...data.categories].sort(S.categories.sort).map(pick),acc:[...data.access].sort(S.access.sort).map(pick),iec:[...data.iec].sort(S.iec.sort),
+  src:L.src(s.source,s.updated).replace('−','-')}}
+async function imgData(id){try{const r=await fetch(imgUrl(id));const bm=await createImageBitmap(await r.blob());const c=document.createElement('canvas');const k=Math.min(1,1200/Math.max(bm.width,bm.height));c.width=bm.width*k;c.height=bm.height*k;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(bm,0,0,c.width,c.height);return {url:c.toDataURL('image/jpeg',.88),w:c.width,h:c.height}}catch(e){return null}}
+const lbl=o=>(o.code?o.code+' · ':'')+pick(o);
+const fname=ext=>`Grievance dashboard ${settings.year||''}${lang==='pt'?' PT':''}.${ext}`.replace(/\s+\./,'.');
+
+async function makePDF(){await loadScript(LIB.jspdf);const {jsPDF}=window.jspdf;const m=calc(),{s,L}=m;
+ const d=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});const RED=[212,33,27],INK=[21,21,21],MUTE=[91,91,86],PLANE=[240,240,237],LN=[214,214,208],OK=[29,107,58];
+ const F=(c,st='normal',sz=10)=>{d.setTextColor(...c);d.setFont('helvetica',st);d.setFontSize(sz)};const clean=t=>String(t??'').replace(/−/g,'-');
+ const foot=p=>{F(MUTE,'normal',8);d.text(clean(m.src),15,202);d.text(`${p}/2`,282,202,{align:'right'})};
+ F(MUTE,'normal',10);d.text(clean([s.year,m.title].filter(Boolean).join(' · ')),15,17);
+ F(INK,'bold',24);const hl=d.splitTextToSize(clean(m.head||m.title),175);d.text(hl,15,29);let y=29+hl.length*9.5;
+ F(MUTE,'normal',11);const ld=d.splitTextToSize(clean(m.lede),175);d.text(ld,15,y);
+ const cx=246,cy=40,r=20;d.setLineWidth(7);d.setDrawColor(...LN);d.circle(cx,cy,r,'S');d.setDrawColor(...RED);
+ const st=Math.max(2,Math.round(m.comp*1.5));for(let i=0;i<st;i++){const a1=-Math.PI/2+i/st*m.comp/100*2*Math.PI,a2=-Math.PI/2+(i+1)/st*m.comp/100*2*Math.PI;d.line(cx+r*Math.cos(a1),cy+r*Math.sin(a1),cx+r*Math.cos(a2),cy+r*Math.sin(a2))}
+ F(INK,'bold',18);d.text(m.comp+'%',cx,cy+2,{align:'center'});F(MUTE,'normal',9);d.text(clean(L.comp),cx,cy+r+11,{align:'center'});
+ const kp=[[L.kComp,s.total?m.comp+'%':'-',L.of(n(s.total))],[L.kDays,m.last?`${m.last.days} ${L.days}`:'-',m.chg?L.vsLast('-'+m.chg):''],[L.kOpen,String(m.openTot),''],[L.kReach,n(s.stakeholders).toLocaleString(),s.women?`${n(s.women).toLocaleString()} ${L.women.toLowerCase()}`:'']];
+ kp.forEach((k,i)=>{const x=15+i*67.5;d.setFillColor(...PLANE);d.rect(x,74,64,26,'F');F(MUTE,'normal',8.5);d.text(clean(k[0]),x+4,80);F(INK,'bold',18);d.text(clean(k[1]),x+4,90);F(i===1&&m.chg>0?OK:MUTE,'normal',8.5);d.text(clean(k[2]),x+4,96)});
+ F(INK,'bold',13);d.text(clean(L.res),15,114);F(MUTE,'normal',9);d.text(clean(L.resP),15,120);
+ const R=m.res,gx=22,gw=118,gy=130,gh=58,mx=Math.max(1,...R.map(x=>n(x.days)))*1.1;const px=i=>R.length<2?gx+gw/2:gx+i*gw/(R.length-1),py=v=>gy+gh*(1-n(v)/mx);
+ d.setLineWidth(.3);d.setDrawColor(...LN);d.line(gx-5,gy+gh,gx+gw+5,gy+gh);d.setLineWidth(1);d.setDrawColor(...RED);
+ R.forEach((x,i)=>{if(i)d.line(px(i-1),py(R[i-1].days),px(i),py(x.days))});
+ R.forEach((x,i)=>{d.setFillColor(255,255,255);d.circle(px(i),py(x.days),1.6,'FD');F(INK,'bold',9);d.text(`${n(x.days)} ${L.days}`,px(i),py(x.days)-4,{align:'center'});F(MUTE,'normal',8.5);d.text(String(x.year),px(i),gy+gh+6,{align:'center'})});
+ F(INK,'bold',13);d.text(clean(L.open),160,114);F(MUTE,'normal',9);d.text(clean(L.openP(m.openTot)),160,120);
+ const bm=Math.max(1,...m.open.map(o=>n(o.count)));m.open.slice(0,8).forEach((o,i)=>{const yy=130+i*8;F(INK,'normal',8.5);d.text(d.splitTextToSize(clean(lbl(o)),48)[0],160,yy+3.5);d.setFillColor(...(i?MUTE:RED));d.rect(212,yy,Math.max(1,n(o.count)/bm*60),4.5,'F');F(INK,'bold',8.5);d.text(String(n(o.count)),282,yy+3.5,{align:'right'})});
+ foot(1);d.addPage();
+ const list=(t,items,x)=>{F(INK,'bold',13);d.text(clean(t),x,22);let yy=32;F(INK,'normal',10);items.forEach(it=>{const w=d.splitTextToSize(clean(it),78);d.setDrawColor(...LN);d.setLineWidth(.2);d.line(x,yy+2.5,x+80,yy+2.5);d.text(w,x,yy);yy+=w.length*4.6+3.5});return yy};
+ list(L.cat,m.cats,15);const ya=list(L.acc,m.acc,105);
+ F(INK,'bold',13);d.text(clean(L.mat),195,22);d.setFillColor(...PLANE);d.rect(195,28,87,4,'F');d.setFillColor(...RED);d.rect(195,28,87*Math.min(100,n(s.maturity))/100,4,'F');F(MUTE,'normal',9);d.text(d.splitTextToSize(clean(L.matP(n(s.maturity),s.assessor)),87),195,39);
+ F(INK,'bold',13);d.text(clean(L.aw),195,62);[[s.sessions,L.sess],[s.stakeholders,L.reach],[s.women,`${L.women} · ${L.ofTot(m.wp)}`]].forEach(([v,t],i)=>{F(INK,'bold',20);d.text(n(v).toLocaleString(),195,75+i*17);F(MUTE,'normal',9);d.text(clean(t),195,80+i*17)});
+ const iy=Math.max(ya,130);if(m.iec.length){F(INK,'bold',13);d.text(clean(L.iec),15,iy);let x=15;for(const it of m.iec.slice(0,6)){const im=it.img?await imgData(it.img):null;const h=Math.min(190-iy,50),w=im?h*im.w/im.h:h*.75;if(x+w>282)break;if(im)d.addImage(im.url,'JPEG',x,iy+5,w,h);else{d.setFillColor(...PLANE);d.rect(x,iy+5,w,h,'F')}F(INK,'normal',8.5);d.text(d.splitTextToSize(clean(pick(it)),w)[0],x,iy+h+10);x+=w+8}}
+ foot(2);return d.output('blob')}
+
+async function makePPTX(){await loadScript(LIB.pptx);const m=calc(),{s,L}=m;const p=new window.PptxGenJS();p.layout='LAYOUT_WIDE';p.title=m.title;
+ const F='Arial',RED='D4211B',INK='151515',MUTE='5B5B56',PL='F0F0ED';const T2=(sl,t,sub)=>{sl.addText(t,{x:.6,y:.4,w:12.1,h:.7,fontFace:F,fontSize:28,bold:true,color:INK});if(sub)sl.addText(sub,{x:.6,y:1.05,w:12.1,h:.4,fontFace:F,fontSize:14,color:MUTE})};
+ const foot=sl=>sl.addText(m.src,{x:.6,y:7,w:12.1,h:.3,fontFace:F,fontSize:10,color:MUTE});
+ let sl=p.addSlide();sl.addText([s.year,m.title].filter(Boolean).join(' · '),{x:.6,y:.5,w:8,h:.4,fontFace:F,fontSize:14,color:MUTE});
+ sl.addText(m.head||m.title,{x:.6,y:1,w:7.8,h:2.2,fontFace:F,fontSize:34,bold:true,color:INK,valign:'top'});sl.addText(m.lede,{x:.6,y:3.2,w:7.6,h:1.3,fontFace:F,fontSize:15,color:MUTE,valign:'top'});
+ if(s.total)sl.addChart(p.ChartType.doughnut,[{name:L.kComp,labels:[L.comp,'—'],values:[n(s.compensation),Math.max(0,n(s.total)-n(s.compensation))]}],{x:8.9,y:.7,w:3.9,h:3.6,holeSize:62,chartColors:[RED,'DCDCD6'],showLegend:false,showPercent:true,showValue:false,dataLabelColor:'FFFFFF',dataLabelFontSize:12});
+ [[L.kComp,s.total?m.comp+'%':'-',L.of(n(s.total))],[L.kDays,m.last?`${m.last.days} ${L.days}`:'-',m.chg?L.vsLast('-'+m.chg):''],[L.kOpen,String(m.openTot),''],[L.kReach,n(s.stakeholders).toLocaleString(),s.women?`${n(s.women).toLocaleString()} ${L.women.toLowerCase()}`:'']].forEach((k,i)=>{
+  sl.addText([{text:k[0]+'\n',options:{fontSize:12,color:MUTE}},{text:k[1]+'\n',options:{fontSize:30,bold:true,color:INK}},{text:k[2],options:{fontSize:11,color:i===1?'1D6B3A':MUTE}}],{x:.6+i*3.05,y:4.9,w:2.9,h:1.8,fontFace:F,fill:{color:PL},valign:'middle',margin:12})});foot(sl);
+ sl=p.addSlide();T2(sl,L.res,L.resP);if(m.res.length)sl.addChart(p.ChartType.line,[{name:L.res,labels:m.res.map(r=>String(r.year)),values:m.res.map(r=>n(r.days))}],{x:.6,y:1.6,w:12.1,h:5.2,chartColors:[RED],lineSize:3,lineDataSymbol:'circle',lineDataSymbolSize:10,showValue:true,dataLabelPosition:'t',dataLabelFontSize:14,dataLabelColor:INK,showLegend:false,catAxisLabelFontSize:14,valAxisLabelFontSize:12,valGridLine:{color:'E5E5E0',size:.5},catAxisLabelColor:MUTE,valAxisLabelColor:MUTE});foot(sl);
+ sl=p.addSlide();T2(sl,L.open,L.openP(m.openTot));if(m.open.length){const o=[...m.open].reverse();sl.addChart(p.ChartType.bar,[{name:L.kOpen,labels:o.map(lbl),values:o.map(x=>n(x.count))}],{x:.6,y:1.6,w:12.1,h:5.2,barDir:'bar',chartColors:[RED],showValue:true,dataLabelFontSize:13,showLegend:false,catAxisLabelFontSize:13,valAxisHidden:true,valGridLine:{style:'none'},barGapWidthPct:60})}foot(sl);
+ sl=p.addSlide();const bl=a=>a.length?a.map(t=>({text:t,options:{bullet:true,breakLine:true}})):[{text:'—'}];
+ sl.addText(L.cat,{x:.6,y:.4,w:4.1,h:.8,fontFace:F,fontSize:20,bold:true,color:INK,valign:'top'});sl.addText(bl(m.cats),{x:.6,y:1.25,w:4,h:5.5,fontFace:F,fontSize:15,color:INK,valign:'top',paraSpaceAfter:6});
+ sl.addText(L.acc,{x:4.9,y:.4,w:4,h:.6,fontFace:F,fontSize:22,bold:true,color:INK});sl.addText(bl(m.acc),{x:4.9,y:1.1,w:4,h:5.5,fontFace:F,fontSize:15,color:INK,valign:'top',paraSpaceAfter:6});
+ sl.addText(L.mat,{x:9.2,y:.4,w:3.6,h:.6,fontFace:F,fontSize:22,bold:true,color:INK});sl.addShape(p.ShapeType.rect,{x:9.2,y:1.2,w:3.6,h:.22,fill:{color:PL},line:{color:PL}});sl.addShape(p.ShapeType.rect,{x:9.2,y:1.2,w:Math.max(.01,3.6*Math.min(100,n(s.maturity))/100),h:.22,fill:{color:RED},line:{color:RED}});
+ sl.addText(L.matP(n(s.maturity),s.assessor),{x:9.2,y:1.55,w:3.6,h:1.6,fontFace:F,fontSize:13,color:MUTE,valign:'top'});foot(sl);
+ sl=p.addSlide();T2(sl,L.aw);[[s.sessions,L.sess],[s.stakeholders,L.reach],[s.women,`${L.women} · ${L.ofTot(m.wp)}`]].forEach(([v,t],i)=>sl.addText([{text:n(v).toLocaleString()+'\n',options:{fontSize:40,bold:true,color:i===2?RED:INK}},{text:t,options:{fontSize:14,color:MUTE}}],{x:.6+i*4.1,y:1.3,w:3.9,h:1.6,fontFace:F,valign:'top'}));
+ if(m.iec.length){sl.addText(L.iec,{x:.6,y:3.15,w:12,h:.5,fontFace:F,fontSize:18,bold:true,color:INK});let x=.6;for(const it of m.iec.slice(0,6)){const im=it.img?await imgData(it.img):null;const h=2.7,w=im?h*im.w/im.h:h*.75;if(x+w>12.8)break;if(im)sl.addImage({data:im.url,x,y:3.75,w,h});else sl.addShape(p.ShapeType.rect,{x,y:3.75,w,h,fill:{color:PL},line:{color:PL}});sl.addText(pick(it),{x,y:6.5,w:Math.max(w,1.8),h:.4,fontFace:F,fontSize:12,color:INK});x+=w+.3}}foot(sl);
+ return p.write({outputType:'blob'})}
+
+let exporting=false;
+// Inside Claude: the downloads capability. Hosted on your own site: a normal browser download.
+const standalone=!window.claude;
+async function doExport(kind){if(exporting)return;const dl=window.claude?.use?await window.claude.use('downloads'):null;
+ if(!dl&&!standalone){toast(T[lang].expNo);return}exporting=true;toast(T[lang].expMaking);
+ try{const blob=kind==='pdf'?await makePDF():await makePPTX();
+  if(dl)await dl.save({filename:fname(kind),data:blob});else{const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=fname(kind);document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+  toast(T[lang].expDone)}
+ catch(e){if(e?.code!=='declined')toast((e?.code==='rate_limited'?T[lang].expWait:'Export failed: '+(e?.message||e?.code||'error')))}finally{exporting=false}}
+
+// Storage: shared db when available, in-memory otherwise
+const newId=()=>'i'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+async function save(col,id,obj){
+ if(col==='settings'){obj={...settings,...obj,updated:today(),updatedBy:role};if(mode==='live')await db.doc('settings/main').set(obj);else{settings=obj;persistLocal();render()}return}
+ id=id||newId();if(mode==='live')await db.collection(col).doc(id).set(obj);else{const a=data[col],i=a.findIndex(x=>x.id===id);i>=0?a[i]={id,...obj}:a.push({id,...obj});persistLocal();render()}}
+async function remove(col,id){if(mode==='live')await db.collection(col).doc(id).delete();else{data[col]=data[col].filter(x=>x.id!==id);persistLocal();render()}}
+
+document.addEventListener('submit',async e=>{const f=e.target.closest('form.f');if(!f)return;e.preventDefault();
+ const col=f.dataset.col,sc=S[col],old=col==='settings'?settings:(data[col].find(x=>x.id===f.dataset.id)||{}),obj={};
+ const btn=f.querySelector('.btn.pri');btn.disabled=true;
+ try{for(const [k,,t] of sc.f){const el=f.elements[k];if(!el)continue;
+   if(t==='image'){const file=el.files?.[0];if(file){if(assets){const up=await assets.upload(file);obj[k]=up.id}else toast('Image upload works on the published page')}else if(old[k])obj[k]=old[k];continue}
+   const v=el.value.trim();obj[k]=t==='number'?(v===''?null:+v):v}
+  if(col!=='settings'){const {id,...rest}=old;await save(col,f.dataset.id,{...rest,...obj})}else await save(col,null,obj);
+  editing=null;$('#ed').hidden=true;toast('Saved');render()}catch(err){btn.disabled=false;toast('Could not save: '+(err?.message||'error'))}});
+
+document.addEventListener('click',async e=>{const ed=e.target.closest('[data-ed]');
+ if(ed&&editMode&&view==='dashboard'&&!e.target.closest('.ov')){e.preventDefault();openEd(ed.dataset.ed);return}
+ const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,v=b.dataset.v;
+ if(a==='view'){location.hash=v;return}
+ if(a==='lang'){lang=v;try{localStorage.setItem('gd-lang',v)}catch(e){}}
+ if(a==='role'){role=v;try{localStorage.setItem('gd-role',v)}catch(e){}}
+ if(a==='tab'){tab=v;editing=null}
+ if(a==='impPaste'){const t=$('#impText').value;setStage('reading','Preparing text…',5);runImport(t,'Pasted text');return}
+ if(a==='impCancel'){abort?.abort();setStage('idle');return}
+ if(a==='impDiscard'){imp.res=null;setStage('idle');return}
+ if(a==='impApply'){applyImport();return}
+ if(a==='exp'){doExport(v);return}
+ if(a==='editMode'){editMode=!editMode;$('#ed').hidden=true}
+ if(a==='edClose'){$('#ed').hidden=true;return}
+ if(a==='new')editing='new';if(a==='edit')editing=b.dataset.id;if(a==='cancel'){editing=null;$('#ed').hidden=true}
+ if(a==='del'){const dc=b.dataset.col||tab;pendingDel={col:dc,id:b.dataset.id};const r=data[dc].find(x=>x.id===b.dataset.id)||{};$('#dlgTxt').textContent=`Delete “${r.en||r.name||r.year||'this item'}”? This can’t be undone.`;$('#dlg').hidden=false;return}
+ if(a==='dlgNo'){$('#dlg').hidden=true;return}
+ if(a==='dlgYes'){$('#dlg').hidden=true;$('#ed').hidden=true;try{await remove(pendingDel.col,pendingDel.id);toast('Deleted')}catch(err){toast('Could not delete')}}
+ render()});
+addEventListener('keydown',e=>{if(e.key==='Escape'){$('#dlg').hidden=true;$('#ed').hidden=true}});
+function openEd(spec){const [t,col,id]=spec.split(':');let title,body;
+ if(t==='s'){const keys=col.split(',');title=T[lang].editFig;body=`<form class="f" data-col="settings">${S.settings.f.filter(f=>keys.includes(f[0])).map(f=>field(f,settings[f[0]])).join('')}<p class="hint">${esc(T[lang].autoHint)}</p><div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="edClose">Cancel</button></div></form>`}
+ else{const r=t==='c'?data[col].find(x=>x.id===id):null;if(t==='c'&&!r)return;title=(r?T[lang].editPfx:T[lang].addPfx)+' · '+S[col][lang];
+  body=`<form class="f" data-col="${col}" data-id="${esc(r?.id||'')}">${S[col].f.map(f=>field(f,r?.[f[0]])).join('')}<div class="row"><button class="btn pri">Save</button><button type="button" class="btn" data-act="edClose">Cancel</button>${r?`<button type="button" class="btn" style="margin-left:auto" data-act="del" data-col="${col}" data-id="${esc(r.id)}">Delete</button>`:''}</div></form>`}
+ $('#edTitle').textContent=title;$('#edBody').innerHTML=body;$('#ed').hidden=false;$('#edBody input')?.focus()}
+const route=()=>{view=location.hash==='#admin'?'admin':'dashboard';render()};addEventListener('hashchange',route);route();
+
+const goLocal=()=>{mode='local';loadLocal();render()};
+const timer=setTimeout(()=>{if(mode==='loading')goLocal()},10000);
+(async()=>{try{
+ const c=window.claude;db=c?.use?await c.use('db'):null;assets=c?.use?await c.use('assets'):null;sample=c?.use?await c.use('sample'):null;
+ if(!db){clearTimeout(timer);goLocal();return}
+ mode='live';clearTimeout(timer);
+ db.doc('settings/main').onSnapshot(s=>{settings=s.exists?{...s.data()}:{};render()},()=>toast('Could not load key figures'));
+ for(const c2 of cols)db.collection(c2).onSnapshot(q=>{data[c2]=q.docs.map(d=>({id:d.id,...d.data()}));if(!(view==='admin'&&(editing||imp.stage!=='idle')))render()},()=>toast('Could not load '+c2));
+ render()}catch(e){clearTimeout(timer);if(mode!=='live')goLocal()}})();
+}
+</script>
+</body>
+</html>
