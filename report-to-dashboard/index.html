@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Report to dashboard</title>
+<!-- Hosted version: put your Cloudflare Worker address here -->
+<meta name="ai-endpoint" content="">
+<meta name="claude:search" content="A report-to-dashboard builder: upload a long report, choose the chart styles you want, and get a board-ready dashboard with an executive summary, key figures and charts. Each chart's type can be switched with one tap, everything can be edited, and the result exports to PDF or PowerPoint. Clean white layout with navy accents, like a board pack or executive scorecard.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm board pack; plain words, findings as titles.
+   IDEA: the printed board report, generated from a long document and still editable.
+   PICTURE: the form is the picture first; then the dashboard itself, KPIs and charts.
+   COLOUR and TYPE: white, ink, concrete planes, navy accent; Hanken Grotesk.
+   LAYOUT: three numbered steps in one calm column; dashboard as a two-column chart grid. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#131416);--ink:light-dark(#14171c,#eef0f3);--mute:light-dark(#5a606b,#a3a9b3);--plane:light-dark(#f1f2f0,#1d1f23);--line:light-dark(#dcdee0,#33363c);--acc:light-dark(#1f3a5f,#8fb3e6);--acc2:light-dark(#e3ebf6,#22324a);--good:light-dark(#1d6b3a,#6fd39a);--bad:light-dark(#b42318,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;font-weight:600;line-height:1.12;text-wrap:balance}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+button,input,select,textarea{font:inherit;color:inherit}
+.btn{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:500;display:inline-flex;align-items:center;gap:6px}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--bg)}.btn.sm{min-height:36px;padding:0 12px;font-size:14px}.btn:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.muted{color:var(--mute)}.small{font-size:13px}.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:12px max(5vw,16px);border-bottom:1px solid var(--line)}
+.top b{font-size:18px}.top b span{color:var(--acc)}.ctrls{display:flex;flex-wrap:wrap;gap:8px}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.seg button{min-height:40px;padding:0 14px;border:0;background:none;cursor:pointer}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#status{padding:8px max(5vw,16px);background:var(--acc2);font-size:14px}#status:empty{display:none}
+</style>
+<header class="top">
+  <b>Report <span>→</span> Dashboard</b>
+  <div class="ctrls">
+    <div class="seg" role="group" aria-label="View"><button data-act="go" data-v="new" id="nNew">New dashboard</button><button data-act="go" data-v="list" id="nList">My dashboards</button></div>
+    <div class="seg" role="group" aria-label="Language"><button data-act="lang" data-v="en">EN</button><button data-act="lang" data-v="pt">PT</button></div>
+  </div>
+</header>
+<div id="status"></div>
+
+<style>
+.form{max-width:860px;margin:0 auto}
+.form h1{font-size:clamp(30px,4.4vw,46px);margin-bottom:10px}
+.step{border-top:1px solid var(--line);padding:28px 0}.step h2{font-size:22px;display:flex;gap:12px;align-items:center;margin-bottom:6px}
+.step h2 i{font-style:normal;display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--acc);color:var(--bg);font-size:15px;flex:none}
+.drop{display:grid;place-items:center;gap:6px;min-height:150px;border:2px dashed var(--line);border-radius:12px;padding:20px;text-align:center;cursor:pointer;background:var(--plane);margin-top:14px}
+.drop:focus-within,.drop.over{border-color:var(--acc)}.drop .fn{font-weight:600;color:var(--acc)}
+textarea{width:100%;min-height:150px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px}
+.types{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:14px}
+.tt{position:relative;display:grid;gap:6px;padding:14px;border:2px solid var(--line);border-radius:12px;cursor:pointer;background:var(--bg)}
+.tt input{position:absolute;opacity:0}.tt svg{width:100%;height:58px}.tt b{font-size:15px}.tt span{font-size:13px;color:var(--mute);line-height:1.35}
+.tt:has(input:checked){border-color:var(--acc);background:var(--acc2)}.tt:has(input:focus-visible){outline:3px solid var(--acc)}
+.tt::after{content:"";position:absolute;top:10px;right:10px;width:20px;height:20px;border-radius:50%;border:2px solid var(--line)}
+.tt:has(input:checked)::after{background:var(--acc);border-color:var(--acc);box-shadow:inset 0 0 0 4px var(--acc2)}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+.opts label{display:grid;gap:4px;font-weight:500;font-size:14px}.opts input,.opts select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px}
+.go{display:flex;flex-wrap:wrap;gap:12px;align-items:center;border-top:1px solid var(--line);padding-top:24px}
+.prog{height:8px;background:var(--plane);border-radius:4px;overflow:hidden;margin:12px 0}.prog i{display:block;height:100%;background:var(--acc);transition:width .4s}
+.note{background:var(--acc2);padding:12px 14px;border-radius:8px;font-size:14px;margin:12px 0}.note.err{background:light-dark(#fde7e4,#4a1f1c)}
+@media(max-width:600px){.opts{grid-template-columns:1fr}.types{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<main id="vNew" class="band"><div class="form">
+  <p class="muted small" id="fEyebrow"></p>
+  <h1 id="fTitle"></h1>
+  <p class="muted" id="fLede" style="margin:0 0 20px"></p>
+  <section class="step"><h2><i>1</i><span id="s1"></span></h2><p class="muted" id="s1p" style="margin:0"></p>
+    <label class="drop" id="drop"><span class="fn" id="fileName"></span><b id="dropB"></b><span class="small muted" id="dropS"></span><input type="file" id="file" accept=".pdf,.docx,.txt,.md"></label>
+    <details style="margin-top:12px"><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center" id="pasteS"></summary><textarea id="paste"></textarea></details>
+    <button class="btn sm" data-act="sample" id="sampleB" style="margin-top:6px"></button>
+  </section>
+  <section class="step"><h2><i>2</i><span id="s2"></span></h2><p class="muted" id="s2p" style="margin:0"></p>
+    <div class="types" id="types"></div>
+  </section>
+  <section class="step"><h2><i>3</i><span id="s3"></span></h2>
+    <div class="opts">
+      <label><span id="oT"></span><input id="optTitle"></label>
+      <label><span id="oA"></span><select id="optAud"></select></label>
+      <label><span id="oL"></span><select id="optLang"><option value="en">English</option><option value="pt">Português</option></select></label>
+      <label><span id="oD"></span><select id="optDet"></select></label>
+      <label id="codeWrap" hidden><span id="oC"></span><input id="optCode" autocomplete="off"></label>
+    </div>
+  </section>
+  <div class="go"><button class="btn pri" data-act="gen" id="genB"></button><span class="small muted" id="genHint"></span></div>
+  <div id="job"></div>
+</div></main>
+
+<style>
+#vList{display:none}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;margin-top:20px}
+.dc{border:1px solid var(--line);border-radius:12px;padding:18px;cursor:pointer;background:var(--bg);text-align:left;display:grid;gap:6px}.dc:hover{border-color:var(--acc)}
+.dc b{font-size:17px;line-height:1.25}.empty{padding:24px;border:1px dashed var(--line);border-radius:12px;color:var(--mute);margin-top:20px}
+</style>
+<main id="vList" class="band"><div class="wrap"><h1 style="font-size:32px" id="lT"></h1><div id="lBody"></div></div></main>
+
+<style>
+#vDash{display:none}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:3}
+.bar .sp{flex:1}
+.dh{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+.dh h1{font-size:clamp(28px,4vw,44px);margin:6px 0 10px}
+.msgs{list-style:none;margin:0;padding:20px;background:var(--plane);border-radius:12px;display:grid;gap:12px}.msgs li{padding-left:18px;position:relative}.msgs li::before{content:"";position:absolute;left:0;top:.6em;width:8px;height:8px;border-radius:2px;background:var(--acc)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin-top:28px}
+.kpi{background:var(--bg);padding:16px 18px;display:grid;gap:2px;align-content:start}.kpi .v{font-size:clamp(26px,3vw,36px);font-weight:600;line-height:1.1}.kpi .c{font-size:14px;color:var(--mute)}.kpi .c.g{color:var(--good)}.kpi .c.b{color:var(--bad)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:28px}
+.cc{border:1px solid var(--line);border-radius:12px;padding:18px;display:grid;gap:10px;align-content:start;background:var(--bg)}
+.cch{display:flex;gap:12px;justify-content:space-between;align-items:flex-start}.cch h3{font-size:19px}.cch p{margin:4px 0 0;color:var(--mute);font-size:15px}
+.typ{min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--plane);padding:0 6px;font-size:14px;flex:none;max-width:44%}
+.src{font-size:13px;color:var(--mute);margin:0}
+.cc table{width:100%;border-collapse:collapse;font-size:15px}.cc th,.cc td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right}.cc th:first-child,.cc td:first-child{text-align:left}.cc th{font-size:13px;color:var(--mute);font-weight:500}
+svg text{font-family:"Hanken Grotesk",Arial,sans-serif}
+.cav{margin-top:28px;font-size:14px;color:var(--mute)}
+.addb{display:none!important}body.editing .addb{display:inline-flex!important}
+body.editing [data-ed]{outline:2px dashed color-mix(in srgb,var(--acc) 55%,transparent);outline-offset:3px;cursor:pointer;border-radius:4px}
+body.editing [data-ed]:hover{background:var(--acc2)}
+#edBar{display:none;padding:10px max(5vw,16px);background:var(--ink);color:var(--bg);font-size:15px}body.editing #edBar{display:block}
+@media(max-width:860px){.dh{grid-template-columns:1fr}.grid{grid-template-columns:1fr}}
+</style>
+<main id="vDash">
+  <div class="bar"><button class="btn sm" data-act="go" data-v="list" id="bBack"></button><span class="sp"></span>
+    <button class="btn sm" data-act="edit" id="bEdit" aria-pressed="false"></button>
+    <button class="btn sm" data-act="exp" data-v="pdf">↓ PDF</button><button class="btn sm" data-act="exp" data-v="pptx">↓ PPTX</button>
+    <button class="btn sm" data-act="delDash" id="bDel"></button></div>
+  <div id="edBar"></div>
+  <section class="band"><div class="wrap" id="dBody"></div></section>
+</main>
+
+<style>
+.ov{position:fixed;inset:0;background:#0008;display:grid;place-items:center;padding:16px;z-index:9}.ov[hidden]{display:none}
+.ov>div{background:var(--bg);padding:22px;border-radius:12px;width:100%;max-width:620px;max-height:90vh;overflow:auto}
+.ef{display:grid;gap:12px;margin-top:12px}.ef label{display:grid;gap:4px;font-size:14px;font-weight:500}
+.ef input,.ef select,.ef textarea{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px}.ef textarea{padding:10px;min-height:110px}
+.dg{width:100%;border-collapse:collapse}.dg td,.dg th{padding:3px}.dg input{width:100%;min-height:40px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:16px}
+.dg .x{min-height:40px;width:40px;border:0;background:none;cursor:pointer;color:var(--mute);font-size:20px}
+.row{display:flex;flex-wrap:wrap;gap:8px}.row .r{margin-left:auto}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:11;max-width:90vw}#toast.on{opacity:1}
+</style>
+<div class="ov" id="ed" hidden><div role="dialog" aria-modal="true" aria-labelledby="edT"><h2 id="edT" style="font-size:22px"></h2><div id="edB"></div></div></div>
+<div class="ov" id="cf" hidden style="z-index:10"><div role="dialog" aria-modal="true" style="max-width:400px"><p id="cfT" style="margin:0"></p><div class="row" style="justify-content:flex-end;margin-top:18px"><button class="btn" data-act="cfNo"></button><button class="btn pri" data-act="cfYes"></button></div></div></div>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2600)};
+const T={en:{nNew:'New dashboard',nList:'My dashboards',eyebrow:'For board and leadership reporting',title:'Turn a long report into a dashboard',lede:'Upload the report, choose the chart styles you like, and get a dashboard your board can read in minutes. No Excel or Power BI needed.',s1:'Upload the report',s1p:'PDF, Word or text. Long reports are fine: they are read in parts.',dropB:'Choose a file or drop it here',dropS:'PDF, Word (.docx) or text',paste:'Or paste the text',sample:'Try with a sample report',s2:'Choose your chart styles',s2p:'Pick the ones you want. Each chart will use the best fit from your choices, and you can switch any chart later with one tap.',s3:'A few details',oT:'Dashboard title (optional)',oA:'Who will read it',oL:'Dashboard language',oD:'How much detail',gen:'Create dashboard',hint:'Takes about a minute. Every number comes from your report.',needFile:'Add a report first: upload a file or paste the text.',needType:'Choose at least one chart style.',lT:'My dashboards',none:'No dashboards yet. Create one from a report.',back:'← My dashboards',edit:'Edit',done:'Done',del:'Delete',edBar:'Edit mode: tap any title, number, message or chart to change it. Use the chart-type menu on each chart to switch its style.',kpis:'Key figures',addK:'+ Add key figure',addC:'+ Add chart',cav:'Notes on the data',src:'Source',unit:'Unit',save:'Save',cancel:'Cancel',delQ:'Delete this dashboard? This can’t be undone.',delI:'Delete this item?',noAI:'Report reading isn’t connected on this page yet. You can still open and edit saved dashboards.',oC:'Access code',codeNeed:'Enter the access code you were given, then try again.',waitFree:s=>`waiting ${s}s for the free AI limit`,scan:'Almost no text was found. The file may be a scanned image: paste the text instead.',long:p=>`This report is very long (${p} parts). Upload the main chapters only.`,reading:(i,n)=>`Reading page ${i} of ${n}…`,parts:(i,n)=>`Reading part ${i} of ${n} of the report…`,composing:'Designing your dashboard…',saved:'Saved',exp:'Preparing your file…',expDone:'File ready',expNo:'Downloads aren’t available on this view.',created:'Updated',aud:[['board','Board of directors'],['exec','Executive team'],['funders','Funders and partners'],['staff','Staff and teams']],det:[['summary','Summary: 4 to 6 charts'],['detailed','Detailed: 8 to 10 charts']],local:'Demo mode: dashboards are saved in this browser only.',editK:'Key figure',editC:'Chart',editTx:'Edit text',label:'Label',value:'Value as shown',change:'Change or comparison',tone:'Is the change good or bad?',tones:[['','Neutral'],['good','Good'],['bad','Needs attention']],note:'Note',ctitle:'Title (the finding)',insight:'What it shows',ctype:'Chart type',data:'Data',addRow:'+ Row',addSer:'+ Series',series:'Series',empty:'No data',fail:'Could not read the report: ',rate:'Too many requests right now. Wait a minute and try again.',declined:'Claude access was declined for this page.'},
+pt:{nNew:'Novo painel',nList:'Os meus painéis',eyebrow:'Para relatórios ao conselho e à direção',title:'Transforme um relatório longo num painel',lede:'Carregue o relatório, escolha os estilos de gráfico que prefere e receba um painel que o conselho lê em minutos. Sem Excel nem Power BI.',s1:'Carregue o relatório',s1p:'PDF, Word ou texto. Relatórios longos são lidos por partes.',dropB:'Escolha um ficheiro ou arraste-o para aqui',dropS:'PDF, Word (.docx) ou texto',paste:'Ou cole o texto',sample:'Experimentar com um relatório de exemplo',s2:'Escolha os estilos de gráfico',s2p:'Escolha os que quiser. Cada gráfico usa a melhor opção entre as escolhidas, e pode mudar qualquer gráfico depois com um toque.',s3:'Alguns detalhes',oT:'Título do painel (opcional)',oA:'Quem vai ler',oL:'Idioma do painel',oD:'Nível de detalhe',gen:'Criar painel',hint:'Demora cerca de um minuto. Todos os números vêm do seu relatório.',needFile:'Adicione primeiro um relatório: carregue um ficheiro ou cole o texto.',needType:'Escolha pelo menos um estilo de gráfico.',lT:'Os meus painéis',none:'Ainda sem painéis. Crie um a partir de um relatório.',back:'← Os meus painéis',edit:'Editar',done:'Concluir',del:'Eliminar',edBar:'Modo de edição: toque em qualquer título, número, mensagem ou gráfico para alterar. Use o menu de tipo em cada gráfico para mudar o estilo.',kpis:'Números-chave',addK:'+ Número-chave',addC:'+ Gráfico',cav:'Notas sobre os dados',src:'Fonte',unit:'Unidade',save:'Guardar',cancel:'Cancelar',delQ:'Eliminar este painel? Não é possível desfazer.',delI:'Eliminar este item?',noAI:'A leitura de relatórios ainda não está ligada nesta página. Ainda pode abrir e editar painéis guardados.',oC:'Código de acesso',codeNeed:'Introduza o código de acesso que recebeu e tente de novo.',waitFree:s=>`a aguardar ${s}s pelo limite gratuito da IA`,scan:'Quase não foi encontrado texto. O ficheiro pode ser uma imagem digitalizada: cole o texto.',long:p=>`Este relatório é muito longo (${p} partes). Carregue só os capítulos principais.`,reading:(i,n)=>`A ler a página ${i} de ${n}…`,parts:(i,n)=>`A ler a parte ${i} de ${n} do relatório…`,composing:'A desenhar o seu painel…',saved:'Guardado',exp:'A preparar o ficheiro…',expDone:'Ficheiro pronto',expNo:'As transferências não estão disponíveis aqui.',created:'Atualizado',aud:[['board','Conselho de administração'],['exec','Direção executiva'],['funders','Financiadores e parceiros'],['staff','Equipas']],det:[['summary','Resumo: 4 a 6 gráficos'],['detailed','Detalhado: 8 a 10 gráficos']],local:'Modo de demonstração: os painéis ficam guardados só neste navegador.',editK:'Número-chave',editC:'Gráfico',editTx:'Editar texto',label:'Nome',value:'Valor como aparece',change:'Variação ou comparação',tone:'A variação é boa ou má?',tones:[['','Neutra'],['good','Boa'],['bad','Requer atenção']],note:'Nota',ctitle:'Título (a conclusão)',insight:'O que mostra',ctype:'Tipo de gráfico',data:'Dados',addRow:'+ Linha',addSer:'+ Série',series:'Série',empty:'Sem dados',fail:'Não foi possível ler o relatório: ',rate:'Demasiados pedidos agora. Aguarde um minuto e tente de novo.',declined:'O acesso ao Claude foi recusado nesta página.'}};
+const TYPES=[['bar',{en:['Column chart','Compare amounts across groups'],pt:['Colunas','Comparar valores entre grupos']}],['hbar',{en:['Bar chart','Rank items, long names'],pt:['Barras','Ordenar itens, nomes longos']}],['line',{en:['Line chart','Trends over time'],pt:['Linhas','Evolução no tempo']}],['donut',{en:['Donut chart','Parts of a whole'],pt:['Circular','Partes de um todo']}],['progress',{en:['Progress vs target','Actual against goal'],pt:['Progresso vs meta','Real contra a meta']}],['table',{en:['Table','Exact numbers'],pt:['Tabela','Números exatos']}]];
+const TN=Object.fromEntries(TYPES.map(([k,v])=>[k,v]));
+const ICON={bar:'<rect x="10" y="30" width="14" height="24" rx="2"/><rect x="32" y="14" width="14" height="40" rx="2"/><rect x="54" y="22" width="14" height="32" rx="2"/><rect x="76" y="6" width="14" height="48" rx="2"/>',hbar:'<rect x="6" y="6" width="80" height="10" rx="2"/><rect x="6" y="22" width="60" height="10" rx="2"/><rect x="6" y="38" width="42" height="10" rx="2"/>',line:'<polyline points="6,48 30,34 54,38 78,14 94,10" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>',donut:'<circle cx="50" cy="30" r="20" fill="none" stroke="currentColor" stroke-width="10" stroke-dasharray="80 126" opacity=".35"/><circle cx="50" cy="30" r="20" fill="none" stroke="currentColor" stroke-width="10" stroke-dasharray="46 126" stroke-dashoffset="-80"/>',progress:'<rect x="6" y="12" width="88" height="10" rx="5" opacity=".3"/><rect x="6" y="12" width="64" height="10" rx="5"/><rect x="6" y="36" width="88" height="10" rx="5" opacity=".3"/><rect x="6" y="36" width="40" height="10" rx="5"/><rect x="78" y="8" width="3" height="42"/>',table:'<rect x="6" y="6" width="88" height="10" rx="2"/><rect x="6" y="22" width="88" height="2" opacity=".5"/><rect x="6" y="34" width="88" height="2" opacity=".5"/><rect x="6" y="46" width="88" height="2" opacity=".5"/>'};
+let lang='en',view='new',db=null,col=null,sample=null,downloads=null,mode='loading',dashes=[],cur=null,editMode=false,job=null,report={text:'',name:''},confirmFn=null,abort=null;
+const prefs={types:new Set(['bar','line','donut','hbar']),aud:'board',out:'en',det:'summary',title:''};
+try{lang=localStorage.getItem('rd-lang')||'en';prefs.out=lang}catch(e){}
+const L=()=>T[lang];const standalone=!window.claude;
+
+/* ---------- Storage ---------- */
+const newId=()=>'d'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const persistLocal=()=>{try{localStorage.setItem('rd-dashes',JSON.stringify(dashes))}catch(e){}};
+async function saveDash(d){d.updated=Date.now();const i=dashes.findIndex(x=>x.id===d.id);i>=0?dashes[i]=d:dashes.unshift(d);
+ if(mode==='live')await col.doc(d.id).set(JSON.parse(JSON.stringify(d)));else persistLocal()}
+async function delDash(id){dashes=dashes.filter(x=>x.id!==id);if(mode==='live')await col.doc(id).delete();else persistLocal()}
+let saveT;const saveSoon=()=>{clearTimeout(saveT);saveT=setTimeout(()=>saveDash(cur).catch(()=>toast('Could not save')),500)};
+
+/* ---------- Number formatting ---------- */
+const fmt=v=>{v=+v;if(!isFinite(v))return '';const a=Math.abs(v);if(a>=1e9)return +(v/1e9).toFixed(1)+'B';if(a>=1e6)return +(v/1e6).toFixed(1)+'M';if(a>=1e4)return +(v/1e3).toFixed(1)+'K';return v.toLocaleString(undefined,{maximumFractionDigits:a<10?2:1})};
+const clip=(s,n)=>{s=String(s??'');return s.length>n?s.slice(0,Math.max(1,n-1))+'…':s};
+
+/* ---------- Chart drawing (shared by screen and export) ---------- */
+function svgChart(c,W,H,C){const labels=c.labels||[],S=(c.series||[]).filter(s=>s&&Array.isArray(s.values));const F=`font-family="${C.font}"`;
+ const T=(x,y,t,o='')=>`<text x="${x}" y="${y}" ${F} ${o}>${esc(t)}</text>`;
+ if(!labels.length||!S.length)return T(W/2,H/2,C.empty,`text-anchor="middle" fill="${C.mute}" font-size="14"`);
+ const vals=S.flatMap(s=>labels.map((_,i)=>+s.values[i]||0));let o='';const pal=C.pal,narrow=W<480,fs=narrow?11:13;
+ let top=12;if(S.length>1&&c.type!=='donut'&&c.type!=='progress'){let x=0;S.forEach((s,j)=>{o+=`<rect x="${x}" y="4" width="12" height="12" rx="2" fill="${pal[j%pal.length]}"/>`+T(x+18,14,clip(s.name,22),`font-size="${fs}" fill="${C.ink}"`);x+=Math.min(200,32+clip(s.name,22).length*fs*.6)});top=30}
+ const t=c.type;
+ if(t==='bar'){const b=narrow?40:48,l=8,r=8,mx=Math.max(1e-9,...vals)*1.15,n=labels.length,gw=(W-l-r)/n,bw=Math.min(64,gw*.72/S.length),y=v=>top+16+(H-top-16-b)*(1-Math.max(0,v)/mx),cs=Math.max(3,Math.floor(gw/(fs*.58)));
+  o+=`<line x1="${l}" x2="${W-r}" y1="${H-b}" y2="${H-b}" stroke="${C.grid}"/>`;
+  labels.forEach((lb,i)=>{S.forEach((s,j)=>{const v=+s.values[i]||0,x=l+i*gw+(gw-bw*S.length)/2+j*bw,yy=y(v);o+=`<rect x="${x+1}" y="${yy}" width="${bw-2}" height="${Math.max(0,H-b-yy)}" rx="2" fill="${pal[j%pal.length]}"/>`;if(n*S.length<=14)o+=T(x+bw/2,yy-6,fmt(v),`text-anchor="middle" font-size="${fs}" font-weight="600" fill="${C.ink}"`)});
+   o+=T(l+i*gw+gw/2,H-b+18,clip(lb,cs),`text-anchor="middle" font-size="${fs}" fill="${C.mute}"`)});return o}
+ if(t==='hbar'){const n=labels.length,lw=Math.min(W*.4,Math.max(...labels.map(x=>String(x).length))*fs*.56+12),rw=W-lw-56,rh=(H-top)/n,bh=Math.min(28,rh*.7/S.length),mx=Math.max(1e-9,...vals);
+  labels.forEach((lb,i)=>{const y0=top+i*rh+(rh-bh*S.length)/2;o+=T(lw-10,top+i*rh+rh/2+4,clip(lb,Math.floor(lw/(fs*.56))),`text-anchor="end" font-size="${fs}" fill="${C.ink}"`);
+   S.forEach((s,j)=>{const v=+s.values[i]||0,w=Math.max(1,rw*Math.max(0,v)/mx);o+=`<rect x="${lw}" y="${y0+j*bh+1}" width="${w}" height="${bh-2}" rx="2" fill="${pal[j%pal.length]}"/>`+T(lw+w+6,y0+j*bh+bh/2+4,fmt(v),`font-size="${fs}" font-weight="600" fill="${C.ink}"`)})});return o}
+ if(t==='line'){const l=narrow?36:48,r=narrow?28:40,b=34,mn=Math.min(...vals),mx0=Math.max(...vals),lo=mn>0&&(mx0-mn)/mx0<.35?mn-(mx0-mn)*.6:Math.min(0,mn),hi=mx0+(mx0-lo)*.15||1,n=labels.length,x=i=>n<2?(l+W-r)/2:l+i*(W-l-r)/(n-1),y=v=>top+16+(H-top-16-b)*(1-(v-lo)/(hi-lo));
+  for(let g=0;g<=3;g++){const v=lo+(hi-lo)*g/3,yy=y(v);o+=`<line x1="${l}" x2="${W-r+10}" y1="${yy}" y2="${yy}" stroke="${C.grid}"/>`+T(l-6,yy+4,fmt(v),`text-anchor="end" font-size="${fs-1}" fill="${C.mute}"`)}
+  const step=Math.ceil(n/Math.max(2,Math.floor((W-l-r)/(fs*5))));labels.forEach((lb,i)=>{if(i%step===0||i===n-1)o+=T(x(i),H-10,clip(lb,10),`text-anchor="middle" font-size="${fs}" fill="${C.mute}"`)});
+  S.forEach((s,j)=>{const cc=pal[j%pal.length],pts=labels.map((_,i)=>`${x(i)},${y(+s.values[i]||0)}`).join(' ');o+=`<polyline points="${pts}" fill="none" stroke="${cc}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
+   labels.forEach((_,i)=>{const v=+s.values[i]||0;o+=`<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="${C.bg}" stroke="${cc}" stroke-width="2.5"/>`;if(n<=8&&S.length<=2||i===n-1)o+=T(x(i),y(v)-10,fmt(v),`text-anchor="middle" font-size="${fs}" font-weight="600" fill="${C.ink}"`)})});return o}
+ if(t==='donut'){const v=labels.map((_,i)=>Math.max(0,+S[0].values[i]||0)),tot=v.reduce((a,b)=>a+b,0)||1,side=!narrow,r=Math.min(side?H/2-8:(H-20-labels.length*20)/2,side?W*.24:W/2-10),cx=side?r+8:W/2,cy=side?H/2:r+6,ir=r*.6;let a=-Math.PI/2;
+  v.forEach((x,i)=>{const a2=a+x/tot*Math.PI*2-(x/tot>.999?1e-4:0),lg=a2-a>Math.PI?1:0,p=(ang,rr)=>`${cx+rr*Math.cos(ang)},${cy+rr*Math.sin(ang)}`;if(x>0)o+=`<path d="M${p(a,r)} A${r},${r} 0 ${lg} 1 ${p(a2,r)} L${p(a2,ir)} A${ir},${ir} 0 ${lg} 0 ${p(a,ir)} Z" fill="${pal[i%pal.length]}" stroke="${C.bg}" stroke-width="2"/>`;a=a2});
+  o+=T(cx,cy+6,fmt(tot),`text-anchor="middle" font-size="${Math.max(14,r*.3)}" font-weight="700" fill="${C.ink}"`);
+  const lx=side?cx+r+24:12,ly0=side?Math.max(top+8,cy-labels.length*13):cy+r+22;labels.forEach((lb,i)=>{const yy=ly0+i*26;o+=`<rect x="${lx}" y="${yy-11}" width="12" height="12" rx="2" fill="${pal[i%pal.length]}"/>`+T(lx+18,yy,`${clip(lb,Math.floor((W-lx-80)/(fs*.56)))}`,`font-size="${fs}" fill="${C.ink}"`)+T(W-4,yy,`${Math.round(v[i]/tot*100)}%`,`text-anchor="end" font-size="${fs}" font-weight="600" fill="${C.ink}"`)});return o}
+ if(t==='progress'){const A=S[0],G=S[1],n=labels.length,rh=(H-4)/n,bw=W-(narrow?96:130),bh=Math.min(16,rh*.3);
+  labels.forEach((lb,i)=>{const a=+A.values[i]||0,g=G?+G.values[i]||0:0,mx=Math.max(a,g,1e-9)*1.08,y0=4+i*rh,yb=y0+Math.min(24,rh*.45);o+=T(0,y0+Math.min(16,rh*.3),clip(lb,Math.floor(W/(fs*.56))),`font-size="${fs}" fill="${C.ink}"`);
+   o+=`<rect x="0" y="${yb}" width="${bw}" height="${bh}" rx="${bh/2}" fill="${C.grid}"/><rect x="0" y="${yb}" width="${Math.max(2,bw*a/mx)}" height="${bh}" rx="${bh/2}" fill="${g&&a<g?pal[2]:pal[0]}"/>`;
+   if(g)o+=`<rect x="${bw*g/mx-1.5}" y="${yb-5}" width="3" height="${bh+10}" fill="${C.ink}"/>`;o+=T(W,yb+bh-2,g?`${fmt(a)} / ${fmt(g)}${g?` (${Math.round(a/g*100)}%)`:''}`:fmt(a),`text-anchor="end" font-size="${fs}" font-weight="600" fill="${C.ink}"`)});return o}
+ // table as drawing (used in exports)
+ const cw=(W-0)/(S.length+1.6),rh=Math.min(34,(H-8)/(labels.length+1));o+=T(0,rh*.7,'',`font-size="${fs}"`);S.forEach((s,j)=>o+=T(cw*1.6+cw*(j+1)-6,rh*.7,clip(s.name,14),`text-anchor="end" font-size="${fs}" fill="${C.mute}"`));
+ labels.forEach((lb,i)=>{const y=rh*(i+1.7);o+=`<line x1="0" x2="${W}" y1="${y+rh*.35}" y2="${y+rh*.35}" stroke="${C.grid}"/>`+T(0,y,clip(lb,30),`font-size="${fs}" fill="${C.ink}"`);S.forEach((s,j)=>o+=T(cw*1.6+cw*(j+1)-6,y,fmt(s.values[i]),`text-anchor="end" font-size="${fs}" font-weight="600" fill="${C.ink}"`))});return o}
+const PAL=['#1F3A5F','#2A9D8F','#E9A23B','#C8553D','#6C7A89','#7B5EA7','#4F86C6','#8AB17D'];
+const PALD=['#8FB3E6','#4CC9B0','#F2B95A','#F08A6E','#A9B4C2','#B79CE3','#7FB2F0','#A8D08D'];
+function screenColors(){let pr=document.getElementById('cprobe');if(!pr){pr=document.createElement('div');pr.id='cprobe';pr.style.cssText='position:absolute;width:0;height:0;overflow:hidden';pr.innerHTML='<i style="color:var(--ink)"></i><i style="color:var(--mute)"></i><i style="color:var(--line)"></i><i style="color:var(--bg)"></i>';document.body.appendChild(pr)}
+ const [ink,mute,grid,bg]=[...pr.children].map(x=>getComputedStyle(x).color);const dark=(()=>{const m=bg.match(/\d+/g);return m?(+m[0]+ +m[1]+ +m[2])<300:false})();
+ return {ink,mute,grid,bg,pal:dark?PALD:PAL,font:'Hanken Grotesk, Arial, sans-serif',empty:L().empty}}
+const EXPC={ink:'#14171C',mute:'#5A606B',grid:'#E1E3E5',bg:'#FFFFFF',pal:PAL,font:'Arial, Helvetica, sans-serif',empty:'No data'};
+
+/* ---------- Views ---------- */
+function setView(v){view=v;if(v!=='dash')editMode=false;render()}
+function status(){$('#status').textContent=mode==='local'?L().local:''}
+function renderForm(){const t=L();for(const k of ['s1','s1p','s2','s2p','s3','oT','oA','oL','oD'])$('#'+k).textContent=t[k];
+ $('#fEyebrow').textContent=t.eyebrow;$('#fTitle').textContent=t.title;$('#fLede').textContent=t.lede;$('#dropB').textContent=t.dropB;$('#dropS').textContent=t.dropS;$('#pasteS').textContent=t.paste;$('#sampleB').textContent=t.sample;$('#genB').textContent=t.gen;$('#genHint').textContent=t.hint;
+ $('#fileName').textContent=report.name||'';
+ $('#types').innerHTML=TYPES.map(([k,v])=>`<label class="tt"><input type="checkbox" data-type="${k}" ${prefs.types.has(k)?'checked':''}><svg viewBox="0 0 100 58" fill="currentColor" style="color:var(--acc)" aria-hidden="true">${ICON[k]}</svg><b>${esc(v[lang][0])}</b><span>${esc(v[lang][1])}</span></label>`).join('');
+ $('#optAud').innerHTML=t.aud.map(([v,l])=>`<option value="${v}"${prefs.aud===v?' selected':''}>${esc(l)}</option>`).join('');
+ $('#optDet').innerHTML=t.det.map(([v,l])=>`<option value="${v}"${prefs.det===v?' selected':''}>${esc(l)}</option>`).join('');$('#optLang').value=prefs.out;$('#optTitle').value=prefs.title;
+ const j=job;$('#genB').disabled=!!(j&&j.stage==='run');
+ $('#job').innerHTML=!j?'':j.stage==='run'?`<p style="margin:16px 0 0">${esc(j.msg)}</p><div class="prog"><i style="width:${j.pct}%"></i></div><button class="btn sm" data-act="cancel">${esc(t.cancel)}</button>`:`<div class="note err">${esc(j.msg)}</div>`;
+ if(!sample&&!AI.ready&&mode!=='loading')$('#job').innerHTML+=`<div class="note">${esc(t.noAI)}</div>`;
+ $('#codeWrap').hidden=!AI.needsCode;$('#oC').textContent=t.oC;if(document.activeElement?.id!=='optCode')$('#optCode').value=AI.code}
+function renderList(){const t=L();$('#lT').textContent=t.lT;const ds=[...dashes].sort((a,b)=>(b.updated||0)-(a.updated||0));
+ $('#lBody').innerHTML=ds.length?`<div class="cards">${ds.map(d=>`<button class="dc" data-act="open" data-id="${esc(d.id)}"><span class="small muted">${esc(d.period||'')}</span><b>${esc(d.title)}</b><span class="small muted">${esc((d.kpis||[]).length)} · ${esc((d.charts||[]).length)} charts · ${esc(t.created)} ${esc(new Date(d.updated||Date.now()).toLocaleDateString())}</span></button>`).join('')}</div>`:`<div class="empty">${esc(t.none)} <button class="btn sm" data-act="go" data-v="new" style="margin-left:8px">${esc(t.nNew)}</button></div>`}
+function typeOpts(sel){return TYPES.map(([k,v])=>`<option value="${k}"${k===sel?' selected':''}>${esc(v[lang][0])}</option>`).join('')}
+function renderDash(){const d=cur,t=L();if(!d){setView('list');return}
+ $('#bBack').textContent=t.back;$('#bDel').textContent=t.del;$('#bEdit').textContent=editMode?t.done:t.edit;$('#bEdit').setAttribute('aria-pressed',editMode);$('#edBar').textContent=t.edBar;
+ const kp=(d.kpis||[]).map((k,i)=>`<div class="kpi" data-ed="k:${i}"><span class="small muted">${esc(k.label)}</span><span class="v num">${esc(k.display??k.value??'')}</span>${k.change?`<span class="c ${k.good==='good'||k.good===true?'g':k.good==='bad'||k.good===false?'b':''}">${esc(k.change)}</span>`:''}${k.note?`<span class="small muted">${esc(k.note)}</span>`:''}</div>`).join('');
+ const ch=(d.charts||[]).map((c,i)=>`<article class="cc"><div class="cch"><div data-ed="c:${i}"><h3>${esc(c.title)}</h3>${c.insight?`<p>${esc(c.insight)}</p>`:''}</div><select class="typ" data-ci="${i}" aria-label="${esc(t.ctype)}">${typeOpts(c.type)}</select></div>
+  ${c.type==='table'?tableHTML(c):`<div class="fig" style="min-height:${c.type==='hbar'||c.type==='progress'?Math.max(240,(c.labels||[]).length*(c.type==='progress'?56:40)+40):300}px"><svg class="chs" data-ci="${i}" role="img" aria-label="${esc(c.title)}"></svg></div>`}
+  <p class="src">${[c.unit&&`${t.unit}: ${c.unit}`,c.source&&`${t.src}: ${c.source}`].filter(Boolean).map(esc).join(' · ')}</p></article>`).join('');
+ $('#dBody').innerHTML=`<div class="dh"><div><p class="muted small" data-ed="t:period">${esc(d.period||'—')}</p><h1 data-ed="t:title">${esc(d.title)}</h1><p class="muted" data-ed="t:summary" style="margin:0">${esc(d.summary||'')}</p></div>
+  <ul class="msgs" data-ed="t:messages">${(d.messages||[]).map(m=>`<li>${esc(m)}</li>`).join('')||'<li>—</li>'}</ul></div>
+  <div class="kpis">${kp}</div><button class="btn sm addb" data-act="addK" style="margin-top:12px">${esc(t.addK)}</button>
+  <div class="grid">${ch}</div><button class="btn sm addb" data-act="addC" style="margin-top:12px">${esc(t.addC)}</button>
+  ${(d.caveats||[]).length?`<div class="cav" data-ed="t:caveats"><b>${esc(t.cav)}</b><ul>${d.caveats.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
+  <p class="src" style="margin-top:20px">${esc(t.src)}: ${esc(d.file||'—')}</p>`;
+ drawAll()}
+function tableHTML(c){const S=c.series||[];return `<div class="scroll"><table><thead><tr><th></th>${S.map(s=>`<th>${esc(s.name)}</th>`).join('')}</tr></thead><tbody>${(c.labels||[]).map((l,i)=>`<tr><td>${esc(l)}</td>${S.map(s=>`<td class="num">${esc(fmt(s.values[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
+function drawAll(){const C=screenColors();for(const s of $$('svg.chs')){const W=s.clientWidth,H=s.clientHeight;if(!W)continue;const c=cur.charts[+s.dataset.ci];s.setAttribute('viewBox',`0 0 ${W} ${H}`);s.innerHTML=svgChart(c,W,H,C)}}
+const ro=new ResizeObserver(()=>{if(view==='dash')drawAll()});ro.observe(document.body);
+function render(){document.documentElement.lang=lang;status();const t=L();$('#nNew').textContent=t.nNew;$('#nList').textContent=t.nList;
+ $('#nNew').setAttribute('aria-pressed',view==='new');$('#nList').setAttribute('aria-pressed',view==='list');$$('[data-act=lang]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===lang));
+ $('#vNew').style.display=view==='new'?'':'none';$('#vList').style.display=view==='list'?'block':'none';$('#vDash').style.display=view==='dash'?'block':'none';document.body.classList.toggle('editing',editMode&&view==='dash');
+ if(view==='new')renderForm();else if(view==='list')renderList();else renderDash()}
+
+/* ---------- Reading the report ---------- */
+const LIB={pdf:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',pdfw:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js',docx:'https://cdn.jsdelivr.net/npm/mammoth@1.12.3/mammoth.browser.min.js',jspdf:'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',pptx:'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'};
+const loaded={};const loadScript=src=>loaded[src]||(loaded[src]=new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>{delete loaded[src];no(new Error('A required component could not load'))};document.head.appendChild(s)}));
+const setJob=(msg,pct)=>{job={stage:'run',msg,pct};if(view==='new')renderForm()};
+async function readFile(file){const ext=file.name.split('.').pop().toLowerCase();
+ if(ext==='pdf'){await loadScript(LIB.pdfw);await loadScript(LIB.pdf);const P=window.pdfjsLib;P.GlobalWorkerOptions.workerSrc=LIB.pdfw;const doc=await P.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;let t='';
+  for(let i=1;i<=doc.numPages;i++){const c=await doc.getPage(i).then(p=>p.getTextContent());t+=`\n[Page ${i}]\n`+c.items.map(x=>x.str).join(' ');setJob(L().reading(i,doc.numPages),Math.round(i/doc.numPages*20))}return t}
+ if(ext==='docx'){await loadScript(LIB.docx);return (await window.mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()})).value}
+ if(['txt','md','csv'].includes(ext))return file.text();throw new Error('Use a PDF, Word (.docx) or text file')}
+
+const FACTS=`You read part of an organisation's report and pull out every quantitative fact a board dashboard could use.
+Return ONLY JSON: {"facts":[{"metric":string,"value":number,"display":string,"unit":string,"period":string,"compare":string,"page":string}],
+"datasets":[{"name":string,"unit":string,"kind":"time|categories|parts|target","labels":[string],"series":[{"name":string,"values":[number]}],"page":string}],
+"themes":[string],"title":string|null,"period":string|null}
+Rules: use only numbers written in the text; never estimate, calculate or invent. "display" is the value as a reader would write it (e.g. "12.4M", "87%"). "compare" is any stated comparison (e.g. "+8% vs 2024", "target 90%"). A dataset groups numbers that belong in one chart: values over years or months (time), values per region or category (categories), shares of a total (parts), or actual vs target (target: series "Actual" and "Target"). Keep labels short. "page" is the [Page n] marker nearest the number, if any. At most 40 facts, 12 datasets, 6 themes. Never include personal names of private individuals.`;
+function composePrompt(facts){const allowed=[...prefs.types];const aud=Object.fromEntries(T.en.aud)[prefs.aud];const n=prefs.det==='detailed'?'8 to 10':'4 to 6';
+ return `You design a one-page dashboard for: ${aud}. Readers have no time and no technical background.
+Allowed chart types: ${allowed.join(', ')} (bar = vertical columns to compare groups; hbar = horizontal bars to rank items or long names; line = change over time; donut = parts of one whole, at most 6 slices; progress = actual vs target, series named exactly as in the data with actual first and target second; table = exact figures).
+Use ONLY these facts and datasets, extracted from the report "${report.name}":
+${JSON.stringify(facts)}
+Return ONLY JSON:
+{"title":string,"period":string,"summary":string,"messages":[string],"kpis":[{"label":string,"display":string,"change":string,"good":"good"|"bad"|"","note":string,"source":string}],
+"charts":[{"type":string,"title":string,"insight":string,"unit":string,"labels":[string],"series":[{"name":string,"values":[number]}],"source":string}],"caveats":[string]}
+Rules: write everything in ${prefs.out==='pt'?'Portuguese as used in Mozambique':'English'}. ${prefs.title?`Title: "${prefs.title}". `:'Title: the main finding or the report name, short. '}summary: 2 to 3 plain sentences. messages: 3 key messages for decision makers, each one sentence with a number. kpis: the 4 to 6 most important figures. charts: ${n}, each with a type from the allowed list that best fits its data; title states the finding (e.g. "Revenue grew 12% since 2022"), insight is one short sentence. Never use a type outside the allowed list; if no allowed type fits a dataset, use the closest allowed one. Never invent, estimate or calculate numbers beyond simple shares already implied; every value must come from the facts. source: page reference if known (e.g. "p. 14"). caveats: up to 3 notes on missing or conflicting data, else [].`}
+const AI={endpoint:'',chunk:60000,condense:false,needsCode:false,ready:false,code:''};
+try{AI.code=localStorage.getItem('rd-code')||''}catch(e){}
+const sleep=(ms,signal)=>new Promise((ok,no)=>{const t=setTimeout(ok,ms);signal?.addEventListener('abort',()=>{clearTimeout(t);no(new DOMException('Aborted','AbortError'))})});
+async function askWorker(prompt,signal,max){for(let attempt=0;attempt<8;attempt++){
+ const r=await fetch(AI.endpoint,{method:'POST',signal,headers:{'Content-Type':'application/json','X-Access-Code':AI.code},body:JSON.stringify({prompt,max})});
+ if(r.status===401){AI.needsCode=true;throw Object.assign(new Error(L().codeNeed),{code:'access'})}
+ if(r.status===429){const w=Math.min(90,+(r.headers.get('Retry-After')||20)+2);const keep=job?.msg||'';for(let s=w;s>0;s--){setJob(`${keep.split(' · ')[0]} · ${L().waitFree(s)}`,job?.pct||50);await sleep(1000,signal)}setJob(keep.split(' · ')[0],job?.pct||50);continue}
+ const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||('Service error '+r.status));return d.result}
+ throw Object.assign(new Error('rate_limited'),{code:'rate_limited'})}
+// Keep headings and every line with a figure; drop plain prose (saves tokens on the free AI plan)
+function condense(text){const out=[];for(const line of text.split('\n')){const parts=line.length>300?line.split(/(?<=[.!?;])\s+/):[line];for(const s of parts){const x=s.trim();if(!x)continue;if(/\[Page \d+\]/.test(x)||/\d/.test(x)||(x.length<90&&!/[.,;]$/.test(x)))out.push(x)}}return out.join('\n')}
+async function ask(prompt,signal,tier='default',max=2500){if(!sample)return askWorker(prompt,signal,max);try{return await sample.json(prompt,{modelTier:tier,signal})}catch(e){if(e?.code)throw e;const r=await sample(prompt,{modelTier:tier,signal});const m=r.text.match(/\{[\s\S]*\}/);if(!m)throw new Error('No result returned');return JSON.parse(m[0])}}
+const numArr=a=>(Array.isArray(a)?a:[]).map(v=>typeof v==='number'?v:parseFloat(String(v).replace(/[^\d.\-]/g,''))||0);
+function cleanDash(r){const allowed=[...prefs.types];const ok=t=>allowed.includes(t)?t:allowed[0];
+ const charts=(r.charts||[]).map(c=>({type:ok(c.type),title:String(c.title||''),insight:String(c.insight||''),unit:String(c.unit||''),source:String(c.source||''),labels:(c.labels||[]).map(String).slice(0,24),series:(c.series||[]).slice(0,6).map(s=>({name:String(s.name||''),values:numArr(s.values)}))})).filter(c=>c.labels.length&&c.series.length);
+ return {title:String(r.title||prefs.title||report.name),period:String(r.period||''),summary:String(r.summary||''),messages:(r.messages||[]).map(String).slice(0,5),kpis:(r.kpis||[]).slice(0,8).map(k=>({label:String(k.label||''),display:String(k.display??k.value??''),change:String(k.change||''),good:k.good||'',note:String(k.note||k.source||'')})),charts,caveats:(r.caveats||[]).map(String).slice(0,4)}}
+async function generate(){const t=L();const text=report.text||$('#paste').value;if(!report.text&&$('#paste').value.trim())report={text:$('#paste').value,name:'Pasted text'};
+ if(!report.text.trim()){job={stage:'err',msg:t.needFile};renderForm();return}if(!prefs.types.size){job={stage:'err',msg:t.needType};renderForm();return}
+ if(!sample&&!AI.ready){job={stage:'err',msg:t.noAI};renderForm();return}
+ if(AI.needsCode&&!AI.code){job={stage:'err',msg:t.codeNeed};renderForm();return}
+ const clean=report.text.replace(/\[Page \d+\]/g,'').trim();if(clean.length<200){job={stage:'err',msg:t.scan};renderForm();return}
+ abort=new AbortController();const size=sample?60000:AI.chunk,chunks=[];let i=0,tx=!sample&&AI.condense?condense(report.text):report.text;while(i<tx.length){let j=Math.min(tx.length,i+size);if(j<tx.length){const k=tx.lastIndexOf('\n',j);if(k>i+size/2)j=k}chunks.push(tx.slice(i,j));i=j}
+ if(chunks.length>(sample?15:30)){job={stage:'err',msg:t.long(chunks.length)};renderForm();return}
+ try{const all={facts:[],datasets:[],themes:[],title:null,period:null};
+  for(let c=0;c<chunks.length;c++){setJob(t.parts(c+1,chunks.length),20+Math.round(c/chunks.length*55));const r=await ask(`${FACTS}${!sample&&AI.condense?' This part has been shortened to the lines that contain figures and headings. At most 25 facts and 8 datasets.':''}\n\nReport "${report.name}", part ${c+1} of ${chunks.length}:\n"""\n${chunks[c]}\n"""`,abort.signal,'default',2200);
+   all.facts.push(...(r.facts||[]));all.datasets.push(...(r.datasets||[]));all.themes.push(...(r.themes||[]));all.title=all.title||r.title;all.period=all.period||r.period}
+  all.facts=all.facts.slice(0,sample?120:60);all.datasets=all.datasets.slice(0,sample?30:14);
+  setJob(t.composing,85);const r=await ask(composePrompt(all),abort.signal,'default',3000);const d={id:newId(),created:Date.now(),file:report.name,lang:prefs.out,aud:prefs.aud,types:[...prefs.types],...cleanDash(r)};
+  if(!d.charts.length&&!d.kpis.length)throw new Error('no figures were found in this report');
+  await saveDash(d);cur=d;job=null;lang=prefs.out;setView('dash');toast(t.saved)}
+ catch(e){if(abort.signal.aborted){job=null;renderForm();return}job={stage:'err',msg:e?.code==='access'?t.codeNeed:e?.code==='not_granted'?t.declined:e?.code==='rate_limited'?t.rate:t.fail+(e?.message||e?.code||'error')};renderForm()}}
+
+/* ---------- Editing ---------- */
+const TX={title:'title',period:'period',summary:'summary',messages:'messages',caveats:'caveats'};
+function openEd(spec){const t=L(),[k,a]=spec.split(':');let title,body;
+ const btns=del=>`<div class="row"><button class="btn pri">${esc(t.save)}</button><button type="button" class="btn" data-act="edClose">${esc(t.cancel)}</button>${del?`<button type="button" class="btn r" data-act="${del}">${esc(t.del)}</button>`:''}</div>`;
+ if(k==='t'){const v=cur[a];const multi=Array.isArray(v);title=t.editTx;body=`<form class="ef" data-k="t" data-a="${a}"><label>${multi?esc(t.editTx)+' <span class="small muted">(one per line)</span>':esc(t.editTx)}<textarea name="v">${esc(multi?v.join('\n'):v||'')}</textarea></label>${btns()}</form>`}
+ if(k==='k'){const x=cur.kpis[+a]||{label:'',display:'',change:'',good:'',note:''};title=t.editK;body=`<form class="ef" data-k="k" data-a="${a}"><label>${esc(t.label)}<input name="label" value="${esc(x.label)}"></label><label>${esc(t.value)}<input name="display" value="${esc(x.display)}"></label><label>${esc(t.change)}<input name="change" value="${esc(x.change)}"></label><label>${esc(t.tone)}<select name="good">${t.tones.map(([v,l])=>`<option value="${v}"${(x.good||'')===v?' selected':''}>${esc(l)}</option>`).join('')}</select></label><label>${esc(t.note)}<input name="note" value="${esc(x.note)}"></label>${btns(cur.kpis[+a]?'delK':'')}</form>`}
+ if(k==='c'){const c=cur.charts[+a];title=t.editC;const S=c.series;body=`<form class="ef" data-k="c" data-a="${a}"><label>${esc(t.ctitle)}<input name="title" value="${esc(c.title)}"></label><label>${esc(t.insight)}<input name="insight" value="${esc(c.insight)}"></label>
+  <div class="opts" style="margin:0"><label>${esc(t.ctype)}<select name="type">${typeOpts(c.type)}</select></label><label>${esc(t.unit)}<input name="unit" value="${esc(c.unit)}"></label></div>
+  <b>${esc(t.data)}</b><div class="scroll"><table class="dg"><thead><tr><th></th>${S.map((s,j)=>`<th><input name="s${j}" value="${esc(s.name)}" aria-label="${esc(t.series)} ${j+1}"></th>`).join('')}<th></th></tr></thead><tbody>${c.labels.map((l,i)=>`<tr><td><input name="l${i}" value="${esc(l)}" aria-label="${esc(t.label)} ${i+1}"></td>${S.map((s,j)=>`<td><input name="v${i}_${j}" inputmode="decimal" value="${esc(s.values[i]??'')}"></td>`).join('')}<td><button type="button" class="x" data-act="rmRow" data-i="${i}" aria-label="Remove row">×</button></td></tr>`).join('')}</tbody></table></div>
+  <div class="row"><button type="button" class="btn sm" data-act="addRow">${esc(t.addRow)}</button><button type="button" class="btn sm" data-act="addSer">${esc(t.addSer)}</button></div>${btns('delC')}</form>`}
+ $('#edT').textContent=title;$('#edB').innerHTML=body;$('#ed').hidden=false;$('#edB input,#edB textarea')?.focus()}
+function readChartForm(f){const c=cur.charts[+f.dataset.a],nS=c.series.length,nL=c.labels.length,g=n=>f.elements[n]?.value??'';
+ const labels=[],series=c.series.map((s,j)=>({name:g('s'+j)||s.name,values:[]}));for(let i=0;i<nL;i++){labels.push(g('l'+i));for(let j=0;j<nS;j++)series[j].values.push(parseFloat(String(g(`v${i}_${j}`)).replace(/,/g,''))||0)}
+ return {...c,title:g('title'),insight:g('insight'),unit:g('unit'),type:g('type'),labels,series}}
+document.addEventListener('submit',e=>{const f=e.target.closest('form.ef');if(!f)return;e.preventDefault();const k=f.dataset.k,a=f.dataset.a;
+ if(k==='t'){const v=f.elements.v.value;cur[a]=Array.isArray(cur[a])||a==='messages'||a==='caveats'?v.split('\n').map(s=>s.trim()).filter(Boolean):v.trim()}
+ if(k==='k'){const o={};for(const n of ['label','display','change','good','note'])o[n]=f.elements[n].value.trim();if(cur.kpis[+a])cur.kpis[+a]=o;else cur.kpis.push(o)}
+ if(k==='c')cur.charts[+a]=readChartForm(f);
+ $('#ed').hidden=true;saveSoon();renderDash();toast(L().saved)});
+
+/* ---------- Export ---------- */
+async function chartPNG(c,W,H){const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#fff"/>${svgChart(c,W,H,EXPC)}</svg>`;
+ const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await img.decode();const cv=document.createElement('canvas');cv.width=W*3;cv.height=H*3;const x=cv.getContext('2d');x.scale(3,3);x.drawImage(img,0,0);return cv.toDataURL('image/png')}
+const fname=ext=>`${String(cur.title||'Dashboard').replace(/[^\p{L}\p{N} ._-]/gu,'').trim().slice(0,80)||'Dashboard'}.${ext}`;
+const plain=s=>String(s??'').replace(/[−–—]/g,'-').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/…/g,'...');
+async function makePDF(){await loadScript(LIB.jspdf);const {jsPDF}=window.jspdf;const d=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'}),D=cur,ACC=[31,58,95],INK=[20,23,28],MUTE=[90,96,107],PL=[241,242,240];
+ const F=(c,st,sz)=>{d.setTextColor(...c);d.setFont('helvetica',st);d.setFontSize(sz)};let pg=1;const foot=()=>{F(MUTE,'normal',8);d.text(plain(`${D.title} · ${L().src}: ${D.file||''}`).slice(0,150),15,202);d.text(String(pg),282,202,{align:'right'})};
+ F(MUTE,'normal',10);d.text(plain(D.period||''),15,17);F(INK,'bold',22);const tl=d.splitTextToSize(plain(D.title),170);d.text(tl,15,28);let y=28+tl.length*9;
+ F(MUTE,'normal',11);const sm=d.splitTextToSize(plain(D.summary),170);d.text(sm,15,y);y+=sm.length*5+2;
+ F(INK,'normal',10);const ML=(D.messages||[]).map(m=>d.splitTextToSize(plain(m),72)),mh=ML.reduce((s,w)=>s+w.length*4.6+5,0)+6;d.setFillColor(...PL);d.rect(195,22,87,Math.max(30,mh),'F');let my=31;F(INK,'normal',10);ML.forEach(w=>{d.setFillColor(...ACC);d.rect(200,my-2.6,2.5,2.5,'F');d.text(w,205,my);my+=w.length*4.6+5});my=Math.max(my,22+mh);
+ const K=D.kpis||[],kw=(267-(Math.min(K.length,4)-1)*3)/Math.max(1,Math.min(K.length,4));y=Math.max(y,my)+8;
+ K.forEach((k,i)=>{const r=Math.floor(i/4),c=i%4,x=15+c*(kw+3),yy=y+r*32;d.setFillColor(...PL);d.rect(x,yy,kw,28,'F');F(MUTE,'normal',8.5);d.text(d.splitTextToSize(plain(k.label),kw-8)[0],x+4,yy+6);F(INK,'bold',17);d.text(plain(k.display),x+4,yy+16);F(k.good==='good'?[29,107,58]:k.good==='bad'?[180,35,24]:MUTE,'normal',8.5);d.text(d.splitTextToSize(plain(k.change),kw-8)[0]||'',x+4,yy+23)});
+ foot();const C=D.charts||[];for(let i=0;i<C.length;i+=2){d.addPage();pg++;for(let j=0;j<2&&i+j<C.length;j++){const c=C[i+j],x=15+j*136;F(INK,'bold',13);const tt=d.splitTextToSize(plain(c.title),128);d.text(tt,x,20);F(MUTE,'normal',9.5);const ins=d.splitTextToSize(plain(c.insight),128);d.text(ins,x,22+tt.length*5.5);
+  const top=28+tt.length*5.5+ins.length*4.5,h=Math.min(150,190-top),png=await chartPNG(c,560,Math.round(560*h/128));d.addImage(png,'PNG',x,top,128,h);F(MUTE,'normal',8);d.text(plain([c.unit&&`${L().unit}: ${c.unit}`,c.source&&`${L().src}: ${c.source}`].filter(Boolean).join(' · ')),x,top+h+5)}foot()}
+ return new Blob([d.output('arraybuffer')],{type:'application/pdf'})}
+async function makePPTX(){await loadScript(LIB.pptx);const D=cur,p=new window.PptxGenJS();p.layout='LAYOUT_WIDE';p.title=D.title;const F='Arial',INK='14171C',MUTE='5A606B',PLc='F1F2F0',ACC='1F3A5F',pal=PAL.map(x=>x.slice(1));
+ const foot=s=>s.addText(`${D.title} · ${L().src}: ${D.file||''}`,{x:.6,y:7.05,w:12.1,h:.3,fontFace:F,fontSize:10,color:MUTE});
+ let s=p.addSlide();s.addText(D.period||'',{x:.6,y:.5,w:8,h:.4,fontFace:F,fontSize:14,color:MUTE});s.addText(D.title,{x:.6,y:1,w:7.6,h:2,fontFace:F,fontSize:34,bold:true,color:INK,valign:'top'});s.addText(D.summary||'',{x:.6,y:3.1,w:7.4,h:2,fontFace:F,fontSize:15,color:MUTE,valign:'top'});
+ s.addText((D.messages||[]).map(m=>({text:m,options:{bullet:{code:'25A0'},breakLine:true}})),{x:8.6,y:.9,w:4.2,h:5.4,fontFace:F,fontSize:15,color:INK,fill:{color:PLc},valign:'top',margin:16,paraSpaceAfter:10});foot(s);
+ if((D.kpis||[]).length){s=p.addSlide();s.addText(L().kpis,{x:.6,y:.4,w:12,h:.7,fontFace:F,fontSize:28,bold:true,color:INK});const K=D.kpis,cols=Math.min(3,K.length),w=(12.1-(cols-1)*.25)/cols;
+  K.forEach((k,i)=>{const r=Math.floor(i/cols),c=i%cols;s.addText([{text:k.label+'\n',options:{fontSize:13,color:MUTE}},{text:k.display+'\n',options:{fontSize:32,bold:true,color:INK}},{text:k.change||' ',options:{fontSize:12,color:k.good==='good'?'1D6B3A':k.good==='bad'?'B42318':MUTE}}],{x:.6+c*(w+.25),y:1.4+r*2.05,w,h:1.85,fontFace:F,fill:{color:PLc},valign:'middle',margin:14})});foot(s)}
+ for(const c of D.charts||[]){s=p.addSlide();s.addText(c.title,{x:.6,y:.35,w:12.1,h:.8,fontFace:F,fontSize:26,bold:true,color:INK,valign:'top'});s.addText(c.insight||'',{x:.6,y:1.1,w:12.1,h:.45,fontFace:F,fontSize:15,color:MUTE});
+  const dec=c.series.some(se=>se.values.some(v=>Math.abs(v%1)>1e-9)),nf=dec?'#,##0.0':'#,##0',one=c.series.length===1?[pal[0]]:pal;
+  const box={x:.6,y:1.7,w:12.1,h:5.1},data=c.series.map(se=>({name:se.name,labels:c.labels,values:se.values})),base={...box,chartColors:one,dataLabelFormatCode:nf,valAxisLabelFormatCode:nf,showLegend:c.series.length>1,legendPos:'t',legendFontSize:12,catAxisLabelFontSize:13,valAxisLabelFontSize:11,showValue:c.labels.length*c.series.length<=16,dataLabelFontSize:12,dataLabelColor:INK,valGridLine:{color:'E5E6E8',size:.5},catAxisLabelColor:MUTE,valAxisLabelColor:MUTE};
+  if(c.type==='bar')s.addChart(p.ChartType.bar,data,{...base,barDir:'col',barGapWidthPct:50});
+  else if(c.type==='hbar'||c.type==='progress')s.addChart(p.ChartType.bar,data.map(x=>({...x,labels:[...x.labels].reverse(),values:[...x.values].reverse()})),{...base,barDir:'bar',barGapWidthPct:50,valAxisHidden:true,valGridLine:{style:'none'},showLegend:c.series.length>1});
+  else if(c.type==='line')s.addChart(p.ChartType.line,data,{...base,lineSize:3,lineDataSymbol:'circle',lineDataSymbolSize:9,dataLabelPosition:'t'});
+  else if(c.type==='donut')s.addChart(p.ChartType.doughnut,[data[0]],{...box,holeSize:58,chartColors:pal,showLegend:true,legendPos:'r',legendFontSize:14,showPercent:true,showValue:false,dataLabelColor:'FFFFFF',dataLabelFontSize:13});
+  else{const rows=[[{text:'',options:{fill:{color:PLc}}},...c.series.map(se=>({text:se.name,options:{bold:true,align:'right',fill:{color:PLc}}}))],...c.labels.map((l,i)=>[l,...c.series.map(se=>({text:fmt(se.values[i]),options:{align:'right'}}))])];s.addTable(rows,{...box,h:Math.min(5.1,.45*(rows.length)),fontFace:F,fontSize:14,color:INK,border:{type:'solid',pt:.5,color:'DCDEE0'}})}
+  s.addText([c.unit&&`${L().unit}: ${c.unit}`,c.source&&`${L().src}: ${c.source}`].filter(Boolean).join(' · '),{x:.6,y:6.75,w:12.1,h:.3,fontFace:F,fontSize:11,color:MUTE});foot(s)}
+ const raw=await p.write({outputType:'arraybuffer'});return new Blob([raw],{type:'application/vnd.openxmlformats-officedocument.presentationml.presentation'})}
+let exporting=false;
+async function doExport(kind){if(exporting||!cur)return;const t=L();if(!downloads&&!standalone){toast(t.expNo);return}exporting=true;toast(t.exp);
+ try{const blob=kind==='pdf'?await makePDF():await makePPTX();if(downloads)await downloads.save({filename:fname(kind),data:blob});else{const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=fname(kind);document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}toast(t.expDone)}
+ catch(e){if(e?.code!=='declined')toast('Export failed: '+(e?.message||e?.code||'error'))}finally{exporting=false}}
+
+/* ---------- Sample report (fictional) ---------- */
+const SAMPLE=`Kuyeya Water Services — Annual Report 2025 (fictional sample)
+[Page 3] Executive summary. In 2025 Kuyeya Water Services connected 48,200 households, up from 41,500 in 2024, 36,900 in 2023 and 31,200 in 2022. Revenue reached 18.6 million USD, against a target of 20.0 million USD. Operating costs were 15.1 million USD.
+[Page 7] Service quality. Water supply reliability averaged 21.3 hours per day (target 22). Customer satisfaction rose to 78%, from 71% in 2024. Non-revenue water fell to 31% from 36%.
+[Page 9] Revenue by region (million USD): Maputo City 8.2, Matola 5.1, Boane 2.4, Marracuene 1.9, Namaacha 1.0.
+[Page 12] Customer complaints in 2025 totalled 5,640: billing errors 2,030, low pressure 1,580, supply interruptions 1,240, leaks 520, other 270.
+[Page 15] Capital investment of 9.4 million USD: network expansion 4.8, treatment plant upgrades 2.6, meters 1.3, vehicles and IT 0.7.
+[Page 18] Quarterly new connections in 2025: Q1 1,450, Q2 1,820, Q3 2,010, Q4 1,420. Targets per quarter were 1,750.
+[Page 21] Staff: 612 employees, of whom 31% are women. Lost-time injuries fell to 4 from 9 in 2024.`;
+
+/* ---------- Events ---------- */
+const fileIn=()=>$('#file');
+document.addEventListener('change',async e=>{const t=e.target;
+ if(t.id==='file'&&t.files[0]){const f=t.files[0];report={text:'',name:f.name};job={stage:'run',msg:'…',pct:2};renderForm();try{report.text=await readFile(f);job=null}catch(err){job={stage:'err',msg:err.message}}renderForm()}
+ if(t.dataset.type){t.checked?prefs.types.add(t.dataset.type):prefs.types.delete(t.dataset.type)}
+ if(t.id==='optAud')prefs.aud=t.value;if(t.id==='optLang')prefs.out=t.value;if(t.id==='optDet')prefs.det=t.value;
+ if(t.classList.contains('typ')){cur.charts[+t.dataset.ci].type=t.value;saveSoon();renderDash()}});
+document.addEventListener('input',e=>{if(e.target.id==='optCode'){AI.code=e.target.value.trim();try{localStorage.setItem('rd-code',AI.code)}catch(x){}}if(e.target.id==='optTitle')prefs.title=e.target.value;if(e.target.id==='paste'&&e.target.value.trim()){report={text:e.target.value,name:'Pasted text'};$('#fileName').textContent=''}});
+const drop=$('#drop');['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,()=>drop.classList.remove('over')));
+drop.addEventListener('drop',e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f){const dt=new DataTransfer();dt.items.add(f);fileIn().files=dt.files;fileIn().dispatchEvent(new Event('change',{bubbles:true}))}});
+document.addEventListener('click',async e=>{const ed=e.target.closest('[data-ed]');if(ed&&editMode&&view==='dash'&&!e.target.closest('.ov')){openEd(ed.dataset.ed);return}
+ const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,v=b.dataset.v,t=L();
+ if(a==='go'){setView(v);return}if(a==='lang'){lang=v;prefs.out=v;try{localStorage.setItem('rd-lang',v)}catch(x){}render();return}
+ if(a==='sample'){report={text:SAMPLE,name:'Kuyeya Water Services — Annual Report 2025 (sample)'};$('#paste').value='';renderForm();toast(report.name);return}
+ if(a==='gen'){generate();return}if(a==='cancel'){abort?.abort();job=null;renderForm();return}
+ if(a==='open'){cur=dashes.find(x=>x.id===b.dataset.id);setView('dash');return}
+ if(a==='edit'){editMode=!editMode;render();return}if(a==='exp'){doExport(v);return}
+ if(a==='delDash'){confirmFn=async()=>{await delDash(cur.id);cur=null;setView('list')};$('#cfT').textContent=t.delQ;cfOpen();return}
+ if(a==='edClose'){$('#ed').hidden=true;return}
+ if(a==='addK'){openEd('k:'+cur.kpis.length);return}
+ if(a==='addC'){cur.charts.push({type:[...(cur.types||['bar'])][0]||'bar',title:'New chart',insight:'',unit:'',source:'',labels:['A','B','C'],series:[{name:'Value',values:[1,2,3]}]});saveSoon();renderDash();openEd('c:'+(cur.charts.length-1));return}
+ if(a==='delK'||a==='delC'){const f=b.closest('form'),i=+f.dataset.a;confirmFn=()=>{(a==='delK'?cur.kpis:cur.charts).splice(i,1);$('#ed').hidden=true;saveSoon();renderDash()};$('#cfT').textContent=t.delI;cfOpen();return}
+ if(a==='addRow'||a==='addSer'||a==='rmRow'){const f=b.closest('form'),i=+f.dataset.a,c=readChartForm(f);if(a==='addRow'){c.labels.push('');c.series.forEach(s=>s.values.push(0))}if(a==='addSer')c.series.push({name:`${t.series} ${c.series.length+1}`,values:c.labels.map(()=>0)});if(a==='rmRow'&&c.labels.length>1){const r=+b.dataset.i;c.labels.splice(r,1);c.series.forEach(s=>s.values.splice(r,1))}cur.charts[i]=c;openEd('c:'+i);return}
+ if(a==='cfNo'){$('#cf').hidden=true;return}if(a==='cfYes'){$('#cf').hidden=true;try{await confirmFn?.()}catch(x){toast('Could not delete')}return}});
+function cfOpen(){const t=L();$('[data-act=cfNo]').textContent=t.cancel;$('[data-act=cfYes]').textContent=t.del;$('#cf').hidden=false}
+addEventListener('keydown',e=>{if(e.key==='Escape'){$('#ed').hidden=true;$('#cf').hidden=true}});
+render();
+
+/* ---------- Start ---------- */
+const goLocal=()=>{mode='local';try{dashes=JSON.parse(localStorage.getItem('rd-dashes'))||[]}catch(e){dashes=[]}render()};
+if(standalone){AI.endpoint=(document.querySelector('meta[name=ai-endpoint]')?.content||'').trim();if(AI.endpoint)fetch(AI.endpoint).then(r=>r.json()).then(c=>{AI.chunk=+c.chunk||14000;AI.condense=!!c.condense;AI.needsCode=!!c.needsCode;AI.ready=true;render()}).catch(()=>{AI.ready=false;render()})}
+const timer=setTimeout(()=>{if(mode==='loading')goLocal()},10000);
+(async()=>{try{const c=window.claude;if(!c?.use){clearTimeout(timer);goLocal();return}
+ [sample,downloads]=await Promise.all([c.use('sample'),c.use('downloads')]);db=await c.use('db');const user=await c.use('user');
+ if(!db||!user){clearTimeout(timer);goLocal();return}const uid=await user.id();if(!uid){clearTimeout(timer);goLocal();return}
+ col=db.collection('data/users/'+uid);mode='live';clearTimeout(timer);
+ col.onSnapshot(q=>{dashes=q.docs.map(d=>({...d.data(),id:d.id}));if(view==='list')renderList()},()=>toast('Could not load saved dashboards'));render()}
+ catch(e){clearTimeout(timer);if(mode!=='live')goLocal()}})();
+}
+</script>
+</body>
+</html>
